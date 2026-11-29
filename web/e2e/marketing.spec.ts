@@ -34,6 +34,7 @@ test("marketing navigation exposes the enterprise pages", async ({ page }) => {
   await banner.getByRole("button", { name: "Platform" }).click()
   await expect(banner.getByRole("link", { name: /^Acuity Agents/ })).toBeVisible()
   await expect(banner.getByRole("link", { name: /^Acuity Systems/ })).toBeVisible()
+  await expect(banner.getByRole("link", { name: /^Acuity Teammates/ })).toHaveAttribute("href", "/platform/teammates")
   await expect(banner.getByRole("link", { name: /^Deployment/ })).toBeVisible()
   await banner.getByRole("link", { name: /^Strategy/ }).click()
   await expect(page).toHaveURL(/\/platform\/strategy$/)
@@ -99,11 +100,19 @@ test("platform pages describe the agents and the staff systems", async ({ page }
     await expect(page.getByRole("heading", { name, exact: true })).toBeVisible()
   }
 
+  await page.goto("/platform/teammates")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("A personal AI agent for everyone on your staff.")
+  for (const name of ["Connected to your systems", "Give it a goal", "Briefed like a colleague", "Every Teammate has a human owner.", "Data stays in your environment"]) {
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible()
+  }
+  await expect(page.getByRole("link", { name: /^Acuity Agents/ }).first()).toHaveAttribute("href", "/platform/agents")
+
   await page.goto("/platform/deployment")
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Deployment is where practice AI succeeds or fails.")
   await page.getByRole("tab", { name: "Phase 03" }).click()
   await expect(page.getByRole("tabpanel")).toContainText("Test it in real operations.")
-  await expect(page.getByRole("link", { name: /^Strategy/ }).last()).toHaveAttribute("href", "/platform/strategy")
+  const platformCards = page.getByRole("region", { name: "One platform for patient access" })
+  await expect(platformCards.getByRole("link", { name: /^Acuity Teammates/ })).toHaveAttribute("href", "/platform/teammates")
 
   await page.goto("/platform/strategy")
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Start with one workflow. Prove it. Then scale.")
@@ -415,6 +424,13 @@ test("public pages expose canonical metadata and browser identity assets", async
       title: "Acuity Systems: The Staff Workspace for AI Agents | Acuity Health",
       description:
         "Acuity Systems gives practice staff one workspace for agent handoffs, patient calls and texts, call history, analytics, and the agent's knowledge base.",
+    },
+    {
+      route: "/platform/teammates",
+      canonical: "https://acuityhealth.io/platform/teammates",
+      title: "Acuity Teammates: Personal AI Agents for Practice Staff | Acuity Health",
+      description:
+        "Acuity Teammates give every staff member a personal AI agent that works in your practice systems, takes a brief like a colleague, and acts only within the access its owner sets.",
     },
     {
       route: "/platform/deployment",

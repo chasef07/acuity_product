@@ -45,6 +45,11 @@ const navigation: NavigationItem[] = [
         description: "The staff workspace behind every agent.",
       },
       {
+        href: "/platform/teammates",
+        label: "Acuity Teammates",
+        description: "A personal AI agent for every staff member.",
+      },
+      {
         href: "/platform/deployment",
         label: "Deployment",
         description: "On-site with your team until you own it.",
