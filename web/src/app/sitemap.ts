@@ -7,6 +7,7 @@ const publicRoutes = [
   { path: "/", changeFrequency: "weekly", priority: 1, lastModified: "2026-10-28" },
   { path: "/platform/agents", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-10-28" },
   { path: "/platform/systems", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-10-28" },
+  { path: "/platform/teammates", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-11-29" },
   { path: "/platform/deployment", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-10-28" },
   { path: "/platform/strategy", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-10-28" },
   { path: "/integrations", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-10-28" },

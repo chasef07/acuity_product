@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
 import {
+  BadgeCheck,
   BarChart3,
   BookOpen,
   Bot,
@@ -9,6 +10,7 @@ import {
   Code2,
   FileText,
   Inbox,
+  Lock,
   MapPin,
   MoonStar,
   ShieldCheck,
@@ -107,6 +109,14 @@ const products: Array<{
     art: "network",
   },
   {
+    href: "/platform/teammates",
+    name: "Acuity Teammates",
+    body: "A personal AI agent for every staff member.",
+    tone: "sand",
+    shape: "a",
+    art: "bars",
+  },
+  {
     href: "/platform/deployment",
     name: "Deployment",
     body: "On-site with your team until you own it.",
@@ -133,6 +143,7 @@ function PlatformTrio({ current }: { current: MarketingRoute }) {
       <div className={styles.trio}>
         {products
           .filter((product) => product.href !== current)
+          .slice(0, 3)
           .map((product) => (
             <Link href={product.href} key={product.href}>
               <Atmosphere tone={product.tone} shape={product.shape} art={product.art} className={styles.trioCard}>
@@ -330,6 +341,110 @@ export function SystemsPageContent() {
       </section>
 
       <PlatformTrio current="/platform/systems" />
+      <CtaBand />
+    </MarketingFrame>
+  )
+}
+
+export function TeammatesPageContent() {
+  return (
+    <MarketingFrame current="/platform/teammates">
+      <PageHero
+        tone="sand"
+        art="bars"
+        eyebrow="Acuity Teammates"
+        title="A personal AI agent for everyone on your staff."
+        lead="Acuity Teammates connect to the systems your practice runs on and own work from request to outcome, within the access your practice grants."
+      />
+
+      <section className={styles.section} aria-labelledby="teammates-work">
+        <h2 className={styles.sectionTitle} id="teammates-work">
+          Put Teammates to work across your practice
+        </h2>
+        <Tiles
+          items={[
+            {
+              title: "Connected to your systems",
+              body: "Teammates work in your practice management system and the Acuity workspace, so they already know the schedule, the patients, and the open tasks.",
+              tone: "mist",
+              shape: "a",
+              art: "network",
+            },
+            {
+              title: "Give it a goal",
+              body: "Assign a task or a goal, like working this month’s recall list. It plans the work and reports back with the result.",
+              tone: "sand",
+              shape: "b",
+              art: "bars",
+            },
+            {
+              title: "Briefed like a colleague",
+              body: "Assign work in the Acuity workspace, Slack, Teams, or email. Updates, risk flags, and approvals come back to the same thread.",
+              tone: "dusk",
+              shape: "c",
+              art: "wave",
+            },
+          ]}
+        />
+      </section>
+
+      <section className={`${styles.section} ${styles.sectionCanvas}`} aria-labelledby="teammates-tasks">
+        <h2 className={styles.sectionTitle} id="teammates-tasks">
+          The work a Teammate takes off your desk
+        </h2>
+        <FeatureAccordion
+          items={[
+            {
+              title: "Work the recall list",
+              body: "Reach patients who are due for a visit by call or text, and book them in your practice management system.",
+              visual: <Visual tone="mist" art="calendar" />,
+            },
+            {
+              title: "Close the loop on tasks",
+              body: "Pick up tasks from the Acuity task inbox and follow each one through to a recorded outcome.",
+              visual: <Visual tone="stone" art="network" />,
+            },
+            {
+              title: "Chase follow-ups",
+              body: "Return missed calls, unanswered texts, and voicemails until every patient has an answer.",
+              visual: <Visual tone="dusk" art="wave" />,
+            },
+            {
+              title: "Check coverage before the visit",
+              body: "Check eligibility ahead of appointments and flag the patients whose coverage needs a person.",
+              visual: <Visual tone="sand" art="rings" />,
+            },
+          ]}
+        />
+      </section>
+
+      <section className={styles.section} aria-labelledby="teammates-owner">
+        <div className={styles.twoColumn}>
+          <h2 className={styles.sectionTitle} id="teammates-owner">
+            Every Teammate has a human owner.
+          </h2>
+          <ul className={styles.checkList}>
+            <li><Check size={18} aria-hidden="true" /> Each Teammate belongs to one staff member, who sets what it can do.</li>
+            <li><Check size={18} aria-hidden="true" /> Bookings, cancellations, and messages to patients can wait for its owner’s approval.</li>
+            <li><Check size={18} aria-hidden="true" /> Every action and approval is recorded, so the practice can verify the work.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section className={`${styles.section} ${styles.sectionCanvas}`} aria-labelledby="teammates-trust">
+        <h2 className={styles.sectionTitle} id="teammates-trust">
+          Built for patient data
+        </h2>
+        <FeatureGrid
+          items={[
+            { icon: <ShieldCheck {...iconProps} />, title: "Data stays in your environment", body: "Teammates run under the HIPAA safeguards on our Security page, and the patient data they read and write stays there." },
+            { icon: <BadgeCheck {...iconProps} />, title: "Secured like an employee", body: "Each Teammate has its own identity and the same location scope and access controls as your staff." },
+            { icon: <Lock {...iconProps} />, title: "Governed access", body: "A Teammate reaches only what its work requires. Commitments to patients wait for its owner’s sign-off." },
+          ]}
+        />
+      </section>
+
+      <PlatformTrio current="/platform/teammates" />
       <CtaBand />
     </MarketingFrame>
   )

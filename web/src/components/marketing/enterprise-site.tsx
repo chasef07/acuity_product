@@ -68,6 +68,7 @@ export type MarketingRoute =
   | "/"
   | "/platform/agents"
   | "/platform/systems"
+  | "/platform/teammates"
   | "/platform/deployment"
   | "/platform/strategy"
   | "/integrations"
@@ -86,6 +87,7 @@ const footerNavigation = [
     links: [
       { href: "/platform/agents", label: "Acuity Agents" },
       { href: "/platform/systems", label: "Acuity Systems" },
+      { href: "/platform/teammates", label: "Acuity Teammates" },
       { href: "/platform/deployment", label: "Deployment" },
       { href: "/platform/strategy", label: "Strategy" },
       { href: "/integrations", label: "Partnerships & Integrations" },
