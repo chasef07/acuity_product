@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.10.0](https://github.com/chasef07/acuity_product/compare/v3.9.0...v3.10.0) (2026-11-29)
+
+
+### Features
+
+* **marketing:** add the Acuity Teammates platform page ([#666](https://github.com/chasef07/acuity_product/issues/666)) ([1a22afb](https://github.com/chasef07/acuity_product/commit/1a22afb80c036fbd8f49b9e3f0ec7ca66cdc3563))
+
 ## [3.9.0](https://github.com/chasef07/acuity_product/compare/v3.8.0...v3.9.0) (2026-11-21)
 
 
