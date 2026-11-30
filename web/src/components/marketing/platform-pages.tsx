@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import Image from "next/image"
 import Link from "next/link"
 import {
   BadgeCheck,
@@ -17,50 +18,84 @@ import {
   Users,
 } from "lucide-react"
 
-import { Atmosphere, type AtmosphereShape, type AtmosphereTone } from "./atmosphere"
+import { AcuityMark } from "@/components/acuity-mark"
+
 import { CaseStudies } from "./case-studies"
+import { channels } from "./channel-marks"
 import { MarketingFrame, type MarketingRoute } from "./enterprise-site"
 import { FeatureAccordion, PhaseTabs } from "./platform-interactive"
-import { stories, type StoryArt as StoryArtKind } from "./stories"
+import { stories } from "./stories"
+import { VignettePanel, vignettes, type Vignette } from "./platform-vignettes"
 import styles from "./platform.module.css"
 
-type Tone = AtmosphereTone
-type Shape = AtmosphereShape
+type PlateTone = "dark" | "light"
+
+function Plate({
+  src,
+  tone,
+  sizes,
+  className,
+  children,
+}: {
+  src: string
+  tone: PlateTone
+  sizes: string
+  className?: string
+  children?: ReactNode
+}) {
+  return (
+    <div className={`${styles.plate} ${className ?? ""}`} data-tone={tone}>
+      <Image className={styles.plateImage} src={src} alt="" fill sizes={sizes} />
+      {children}
+    </div>
+  )
+}
 
 function PageHero({
-  tone,
-  art,
+  plate,
   eyebrow,
   title,
   lead,
 }: {
-  tone: Tone
-  art: StoryArtKind
+  plate: string
   eyebrow: string
   title: string
   lead: string
 }) {
   return (
-    <Atmosphere tone={tone} shape="a" art={art} className={styles.hero}>
-      <p className={styles.heroEyebrow}>{eyebrow}</p>
-      <h1>{title}</h1>
-      <p>{lead}</p>
-    </Atmosphere>
+    <section className={styles.plateHero}>
+      <Image className={styles.plateHeroImage} src={plate} alt="" fill priority sizes="100vw" />
+      <p className={styles.plateHeroLockup}>
+        <AcuityMark className={styles.plateHeroMark} />
+        {eyebrow}
+      </p>
+      <div className={styles.plateHeroCopy}>
+        <h1>{title}</h1>
+        <p>{lead}</p>
+      </div>
+    </section>
   )
 }
 
 function Tiles({
   items,
 }: {
-  items: Array<{ title: string; body: string; tone: Tone; shape: Shape; art: StoryArtKind }>
+  items: Array<{ title: string; body: string; image: string; tone: PlateTone; vignette?: Vignette }>
 }) {
   return (
     <div className={styles.tiles}>
       {items.map((item) => (
-        <Atmosphere tone={item.tone} shape={item.shape} art={item.art} className={styles.tile} key={item.title}>
+        <Plate
+          src={item.image}
+          tone={item.tone}
+          sizes="(max-width: 900px) 100vw, 33vw"
+          className={styles.tile}
+          key={item.title}
+        >
+          {item.vignette ? <VignettePanel vignette={item.vignette} /> : null}
           <h3>{item.title}</h3>
           <p>{item.body}</p>
-        </Atmosphere>
+        </Plate>
       ))}
     </div>
   )
@@ -88,49 +123,37 @@ const products: Array<{
   href: MarketingRoute
   name: string
   body: string
-  tone: Tone
-  shape: Shape
-  art: StoryArtKind
+  image: string
 }> = [
   {
     href: "/platform/agents",
     name: "Acuity Agents",
     body: "Voice agents that answer, book, and hand off.",
-    tone: "mist",
-    shape: "b",
-    art: "wave",
+    image: "/marketing/plates/agents-hero.jpg",
   },
   {
     href: "/platform/systems",
     name: "Acuity Systems",
     body: "The staff workspace behind every agent.",
-    tone: "stone",
-    shape: "c",
-    art: "network",
+    image: "/marketing/plates/systems-hero.jpg",
   },
   {
     href: "/platform/teammates",
     name: "Acuity Teammates",
     body: "A personal AI agent for every staff member.",
-    tone: "sand",
-    shape: "a",
-    art: "bars",
+    image: "/marketing/plates/teammates-hero.jpg",
   },
   {
     href: "/platform/deployment",
     name: "Deployment",
     body: "On-site with your team until you own it.",
-    tone: "dusk",
-    shape: "a",
-    art: "rings",
+    image: "/marketing/plates/deployment-hero.jpg",
   },
   {
     href: "/platform/strategy",
     name: "Strategy",
     body: "Start with one workflow. Scale on evidence.",
-    tone: "ember",
-    shape: "b",
-    art: "calendar",
+    image: "/marketing/plates/strategy-hero.jpg",
   },
 ]
 
@@ -146,13 +169,13 @@ function PlatformTrio({ current }: { current: MarketingRoute }) {
           .slice(0, 3)
           .map((product) => (
             <Link href={product.href} key={product.href}>
-              <Atmosphere tone={product.tone} shape={product.shape} art={product.art} className={styles.trioCard}>
+              <Plate src={product.image} tone="dark" sizes="(max-width: 900px) 100vw, 33vw" className={styles.trioCard}>
                 <strong>{product.name}</strong>
                 <div>
                   <p>{product.body}</p>
                   <span>Explore</span>
                 </div>
-              </Atmosphere>
+              </Plate>
             </Link>
           ))}
       </div>
@@ -162,18 +185,20 @@ function PlatformTrio({ current }: { current: MarketingRoute }) {
 
 function CtaBand() {
   return (
-    <Atmosphere tone="dusk" shape="c" art="wave" className={styles.ctaBand}>
+    <Plate src="/marketing/plates/cta-band.jpg" tone="dark" sizes="100vw" className={styles.ctaBand}>
       <h2>Let’s redesign one patient-access workflow together.</h2>
       <Link className={styles.pill} href="/work-with-us">
         Build with us
       </Link>
-    </Atmosphere>
+    </Plate>
   )
 }
 
-function Visual({ tone, art }: { tone: Tone; art: StoryArtKind }) {
+function Visual({ image, vignette }: { image: string; vignette: Vignette }) {
   return (
-    <Atmosphere tone={tone} shape="b" art={art} className={styles.accordionVisual} />
+    <Plate src={image} tone="dark" sizes="(max-width: 900px) 100vw, 55vw" className={styles.accordionVisual}>
+      <VignettePanel vignette={vignette} />
+    </Plate>
   )
 }
 
@@ -183,8 +208,7 @@ export function AgentsPageContent() {
   return (
     <MarketingFrame current="/platform/agents">
       <PageHero
-        tone="mist"
-        art="wave"
+        plate="/marketing/plates/agents-hero.jpg"
         eyebrow="Acuity Agents"
         title="AI agents for the patient phone line."
         lead="Acuity Agents answer patient calls, book in your practice management system, and hand everything else to your staff with context."
@@ -199,23 +223,22 @@ export function AgentsPageContent() {
             {
               title: "Answer the call",
               body: "Common questions, scheduling requests, and after-hours calls, answered from your practice’s own knowledge base.",
-              tone: "dusk",
-              shape: "a",
-              art: "wave",
+              image: "/marketing/textures/g.jpg",
+              tone: "dark",
+              vignette: vignettes.answerCall,
             },
             {
               title: "Book in your system",
               body: "Appointments booked directly in AdvancedMD with your providers, locations, appointment types, and rules.",
-              tone: "mist",
-              shape: "b",
-              art: "calendar",
+              image: "/marketing/textures/h.jpg",
+              tone: "light",
+              vignette: vignettes.booked,
             },
             {
               title: "Hand off with context",
               body: "Anything the agent can’t finish becomes a staff task with the call and what the patient needs.",
-              tone: "stone",
-              shape: "c",
-              art: "network",
+              image: "/marketing/tiles/front-desk.jpg",
+              tone: "dark",
             },
           ]}
         />
@@ -230,22 +253,22 @@ export function AgentsPageContent() {
             {
               title: "Your scheduling rules",
               body: "Each agent books with your providers, locations, appointment types, and the rules that decide who sees whom.",
-              visual: <Visual tone="mist" art="calendar" />,
+              visual: <Visual image="/marketing/textures/i.jpg" vignette={vignettes.schedulingRules} />,
             },
             {
               title: "Your insurance list",
               body: "Callers hear whether your practice accepts their plan, from the insurance list your staff maintains.",
-              visual: <Visual tone="sand" art="rings" />,
+              visual: <Visual image="/marketing/textures/j.jpg" vignette={vignettes.insuranceList} />,
             },
             {
               title: "Your knowledge base",
               body: "Answers come from your practice’s own knowledge base, which your team keeps current with a history of every change.",
-              visual: <Visual tone="stone" art="network" />,
+              visual: <Visual image="/marketing/textures/k.jpg" vignette={vignettes.knowledgeBase} />,
             },
             {
               title: "Tested against real scenarios",
               body: "Agents are built as code and pressure-tested with LiveKit Simulations against patient profiles and edge cases.",
-              visual: <Visual tone="dusk" art="wave" />,
+              visual: <Visual image="/marketing/textures/l.jpg" vignette={vignettes.scenarios} />,
             },
           ]}
         />
@@ -279,8 +302,7 @@ export function SystemsPageContent() {
   return (
     <MarketingFrame current="/platform/systems">
       <PageHero
-        tone="stone"
-        art="network"
+        plate="/marketing/plates/systems-hero.jpg"
         eyebrow="Acuity Systems"
         title="The staff workspace behind every agent."
         lead="The requests agents hand off, the calls they handle, and the numbers that show whether it is working, in one place."
@@ -302,23 +324,23 @@ export function SystemsPageContent() {
             {
               title: "Task inbox",
               body: "Requests an agent could not finish arrive as tasks, with the call and what the patient needs.",
-              tone: "sand",
-              shape: "a",
-              art: "network",
+              image: "/marketing/textures/a.jpg",
+              tone: "light",
+              vignette: vignettes.taskInbox,
             },
             {
               title: "Calls and texts",
               body: "Call and text patients back from the same workspace.",
-              tone: "dusk",
-              shape: "b",
-              art: "wave",
+              image: "/marketing/textures/b.jpg",
+              tone: "dark",
+              vignette: vignettes.textThread,
             },
             {
               title: "Call history",
               body: "Review every call your agent handled, with the full transcript.",
-              tone: "mist",
-              shape: "c",
-              art: "rings",
+              image: "/marketing/textures/c.jpg",
+              tone: "dark",
+              vignette: vignettes.callHistory,
             },
           ]}
         />
@@ -350,8 +372,7 @@ export function TeammatesPageContent() {
   return (
     <MarketingFrame current="/platform/teammates">
       <PageHero
-        tone="sand"
-        art="bars"
+        plate="/marketing/plates/teammates-hero.jpg"
         eyebrow="Acuity Teammates"
         title="A personal AI agent for everyone on your staff."
         lead="Acuity Teammates connect to the systems your practice runs on and own work from request to outcome, within the access your practice grants."
@@ -366,23 +387,23 @@ export function TeammatesPageContent() {
             {
               title: "Connected to your systems",
               body: "Teammates work in your practice management system and the Acuity workspace, so they already know the schedule, the patients, and the open tasks.",
-              tone: "mist",
-              shape: "a",
-              art: "network",
+              image: "/marketing/textures/e.jpg",
+              tone: "dark",
+              vignette: vignettes.connected,
             },
             {
               title: "Give it a goal",
               body: "Assign a task or a goal, like working this month’s recall list. It plans the work and reports back with the result.",
-              tone: "sand",
-              shape: "b",
-              art: "bars",
+              image: "/marketing/textures/d.jpg",
+              tone: "light",
+              vignette: vignettes.goal,
             },
             {
               title: "Briefed like a colleague",
               body: "Assign work in the Acuity workspace, Slack, Teams, or email. Updates, risk flags, and approvals come back to the same thread.",
-              tone: "dusk",
-              shape: "c",
-              art: "wave",
+              image: "/marketing/textures/f.jpg",
+              tone: "dark",
+              vignette: vignettes.briefing,
             },
           ]}
         />
@@ -397,22 +418,17 @@ export function TeammatesPageContent() {
             {
               title: "Work the recall list",
               body: "Reach patients who are due for a visit by call or text, and book them in your practice management system.",
-              visual: <Visual tone="mist" art="calendar" />,
+              visual: <Visual image="/marketing/textures/g.jpg" vignette={vignettes.recallList} />,
             },
             {
               title: "Close the loop on tasks",
               body: "Pick up tasks from the Acuity task inbox and follow each one through to a recorded outcome.",
-              visual: <Visual tone="stone" art="network" />,
-            },
-            {
-              title: "Chase follow-ups",
-              body: "Return missed calls, unanswered texts, and voicemails until every patient has an answer.",
-              visual: <Visual tone="dusk" art="wave" />,
+              visual: <Visual image="/marketing/textures/i.jpg" vignette={vignettes.closeLoop} />,
             },
             {
               title: "Check coverage before the visit",
               body: "Check eligibility ahead of appointments and flag the patients whose coverage needs a person.",
-              visual: <Visual tone="sand" art="rings" />,
+              visual: <Visual image="/marketing/textures/h.jpg" vignette={vignettes.coverage} />,
             },
           ]}
         />
@@ -431,7 +447,25 @@ export function TeammatesPageContent() {
         </div>
       </section>
 
-      <section className={`${styles.section} ${styles.sectionCanvas}`} aria-labelledby="teammates-trust">
+      <section className={`${styles.section} ${styles.sectionCanvas}`} aria-labelledby="teammates-channels">
+        <h2 className={styles.channelTitle} id="teammates-channels">
+          Teammates work where your staff already do.
+        </h2>
+        <p className={styles.sectionLead}>
+          Message a Teammate the way you would message a colleague. It takes the request in the channel your team already uses and answers in the same place.
+        </p>
+        <ul className={styles.channelGrid}>
+          {channels.map((channel) => (
+            <li key={channel.name}>
+              {channel.mark}
+              <h3>{channel.name}</h3>
+              <p>{channel.body}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className={styles.section} aria-labelledby="teammates-trust">
         <h2 className={styles.sectionTitle} id="teammates-trust">
           Built for patient data
         </h2>
@@ -454,8 +488,7 @@ export function DeploymentPageContent() {
   return (
     <MarketingFrame current="/platform/deployment">
       <PageHero
-        tone="dusk"
-        art="rings"
+        plate="/marketing/plates/deployment-hero.jpg"
         eyebrow="Deployment"
         title="Deployment is where practice AI succeeds or fails."
         lead="Our founders go on-site, build the agent around your workflow, and stay through rollout until your team owns it."
@@ -478,12 +511,12 @@ export function DeploymentPageContent() {
           </p>
         </div>
         <div className={styles.split}>
-          <Atmosphere tone="dusk" shape="b" art="network" className={styles.splitCard}>
+          <Plate src="/marketing/textures/e.jpg" tone="dark" sizes="(max-width: 900px) 100vw, 50vw" className={styles.splitCard}>
             <h3>
               Engineering <span>Makes it work.</span>
             </h3>
             <p>Builds the agent, connects it to your practice management system, and tests changes against real patient scenarios.</p>
-          </Atmosphere>
+          </Plate>
           <div className={styles.splitCard}>
             <h3>
               Operations <span>Makes it matter.</span>
@@ -537,8 +570,7 @@ export function StrategyPageContent() {
   return (
     <MarketingFrame current="/platform/strategy">
       <PageHero
-        tone="ember"
-        art="slots"
+        plate="/marketing/plates/strategy-hero.jpg"
         eyebrow="Strategy"
         title="Start with one workflow. Prove it. Then scale."
         lead="We help practices choose the patient-access work worth automating first, agree on what success means, and expand only when the evidence holds."
@@ -549,7 +581,7 @@ export function StrategyPageContent() {
           Two capabilities make it work
         </h2>
         <div className={styles.split} data-testid="strategy-capabilities">
-          <Atmosphere tone="dusk" shape="a" art="wave" className={styles.splitCard}>
+          <Plate src="/marketing/textures/b.jpg" tone="dark" sizes="(max-width: 900px) 100vw, 50vw" className={styles.splitCard}>
             <h3>
               Agentic system design <span>The technology</span>
             </h3>
@@ -558,7 +590,7 @@ export function StrategyPageContent() {
               <li>Analytics + guardrails</li>
               <li>EMR integrations</li>
             </ul>
-          </Atmosphere>
+          </Plate>
           <div className={styles.splitCard}>
             <h3>
               Workflow transformation <span>The operation</span>

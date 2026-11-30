@@ -45,23 +45,6 @@
   display: block;
 }
 
-.hero > .atmosphereArt,
-.ctaBand > .atmosphereArt {
-  opacity: 0.4;
-  mask-image: radial-gradient(ellipse 46% 42% at 50% 50%, transparent 45%, black 100%);
-}
-
-.trioCard > .atmosphereArt {
-  inset: 12% 0 30%;
-  opacity: 0.7;
-}
-
-.tile > .atmosphereArt,
-.splitCard > .atmosphereArt {
-  bottom: 34%;
-  mask-image: linear-gradient(to bottom, black 70%, transparent);
-}
-
 .atmosphere[data-shape="a"] {
   --atm-x1: 18%;
   --atm-y1: 28%;
@@ -132,38 +115,104 @@
   }
 }
 
-.hero {
-  min-height: clamp(520px, 74svh, 780px);
-  padding: clamp(96px, 10vw, 140px) var(--edge);
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  text-align: center;
+.plate {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #141412;
+  color: #f4f2ed;
 }
 
-.heroEyebrow {
-  margin: 0 0 20px;
+.plate[data-tone="light"] {
+  background: #e4e2db;
+  color: #080808;
+}
+
+.plateImage {
+  z-index: -2;
+  object-fit: cover;
+}
+
+.plate::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgb(16 16 14 / 0.4) 0%, transparent 28%),
+    linear-gradient(180deg, transparent 42%, rgb(16 16 14 / 0.62) 100%);
+  content: "";
+  pointer-events: none;
+}
+
+.plate[data-tone="light"]::after {
+  background:
+    linear-gradient(180deg, rgb(244 242 237 / 0.45) 0%, transparent 28%),
+    linear-gradient(180deg, transparent 42%, rgb(244 242 237 / 0.7) 100%);
+}
+
+.plateHero {
+  min-height: clamp(560px, 88svh, 920px);
+  padding: clamp(32px, 4vw, 56px) var(--edge) clamp(48px, 6vw, 88px);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #8b8a85;
+  color: #f4f2ed;
+}
+
+.plateHeroImage {
+  z-index: -2;
+  object-fit: cover;
+}
+
+.plateHero::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgb(16 16 14 / 0.38) 0%, transparent 18%),
+    linear-gradient(180deg, transparent 30%, rgb(16 16 14 / 0.7) 100%);
+  content: "";
+  pointer-events: none;
+}
+
+.plateHeroLockup {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   font-size: 15px;
+  font-weight: 500;
   letter-spacing: -0.01em;
-  opacity: 0.8;
 }
 
-.hero h1 {
-  max-width: 920px;
+.plateHeroMark {
+  width: 18px;
+  height: 18px;
+}
+
+.plateHeroCopy {
+  max-width: 980px;
+}
+
+.plateHeroCopy h1 {
   margin: 0;
   font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
-  font-size: clamp(2.75rem, 5.2vw, 4.5rem);
+  font-size: clamp(3rem, 6.4vw, 6rem);
   font-weight: 300;
-  letter-spacing: -0.05em;
-  line-height: 1.04;
+  letter-spacing: -0.055em;
+  line-height: 1;
   text-wrap: balance;
 }
 
-.hero p:last-child {
-  max-width: 600px;
-  margin: 24px auto 0;
-  font-size: clamp(17px, 1.5vw, 20px);
-  letter-spacing: -0.025em;
+.plateHeroCopy p {
+  max-width: 560px;
+  margin: clamp(20px, 2vw, 28px) 0 0;
+  font-size: clamp(17px, 1.4vw, 20px);
+  letter-spacing: -0.02em;
   line-height: 1.4;
   opacity: 0.86;
 }
@@ -285,10 +334,115 @@
 
 .accordionVisual {
   aspect-ratio: 4 / 3;
+  padding: 8%;
+  display: grid;
+  place-items: center;
   border-radius: 10px;
 }
 
-.accordionVisual svg {
+.tile > .vignette {
+  margin-bottom: auto;
+}
+
+.accordionVisual > .vignette {
+  width: min(100%, 440px);
+  padding: 18px 20px 14px;
+  font-size: 14px;
+}
+
+.vignette {
+  width: min(100%, 380px);
+  padding: 14px 16px 12px;
+  border-radius: 10px;
+  background: rgb(250 249 246 / 0.95);
+  box-shadow: 0 18px 44px rgb(16 16 14 / 0.22);
+  color: #141412;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.vignetteTitle {
+  margin: 0 0 10px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 500;
+}
+
+.vignetteTitle span:last-child:not(:first-child) {
+  color: #81817b;
+  font-weight: 400;
+}
+
+.vignetteRows,
+.vignetteThread {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  list-style: none;
+}
+
+.vignetteRows li {
+  padding: 8px 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid rgb(16 16 14 / 0.08);
+}
+
+.vignetteDetail {
+  display: block;
+  color: #81817b;
+  font-size: 12px;
+}
+
+.vignetteMark {
+  flex-shrink: 0;
+  color: #4b4b47;
+}
+
+.vignetteMark[data-flag] {
+  color: #141412;
+  font-weight: 500;
+}
+
+.vignetteMark[data-flag]::before {
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  display: inline-block;
+  border-radius: 999px;
+  background: currentColor;
+  vertical-align: 1px;
+  content: "";
+}
+
+.vignetteThread {
+  gap: 8px;
+}
+
+.vignetteThread li {
+  max-width: 86%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #ebeae5;
+}
+
+.vignetteThread li[data-side="right"] {
+  margin-left: auto;
+  background: #141412;
+  color: #f4f2ed;
+}
+
+.vignetteThread li[data-side="right"] .vignetteDetail {
+  color: rgb(244 242 237 / 0.6);
+}
+
+.accordionVisual > img,
+.accordionVisual > .vignette {
   animation: fadeIn 500ms ease both;
 }
 
@@ -327,6 +481,66 @@
   line-height: 1.55;
 }
 
+.channelTitle {
+  max-width: 900px;
+  margin: 0;
+  font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(2.75rem, 6vw, 5rem);
+  font-weight: 300;
+  letter-spacing: -0.05em;
+  line-height: 1;
+  text-wrap: balance;
+}
+
+.channelGrid {
+  margin: clamp(56px, 7vw, 96px) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--marketing-line);
+  list-style: none;
+}
+
+.channelGrid li {
+  padding: 40px 32px 48px 0;
+  border-bottom: 1px solid var(--marketing-line);
+}
+
+.channelGrid svg {
+  color: var(--marketing-ink);
+}
+
+.channelGrid h3 {
+  margin: 40px 0 0;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.channelGrid p {
+  max-width: 320px;
+  margin: 8px 0 0;
+  color: var(--marketing-ink-soft);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+@media (max-width: 960px) {
+  .channelGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .channelGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .channelGrid li {
+    padding: 32px 0 36px;
+  }
+}
+
 .split {
   margin-top: clamp(40px, 5vw, 64px);
   display: grid;
@@ -350,6 +564,7 @@
   font-size: clamp(24px, 2.4vw, 32px);
   font-weight: 300;
   letter-spacing: -0.04em;
+  line-height: 1.1;
 }
 
 .splitCard h3 span {
@@ -663,7 +878,8 @@
 @media (prefers-reduced-motion: reduce) {
   .atmosphere::before,
   .accordionBody,
-  .accordionVisual svg,
+  .accordionVisual > img,
+  .accordionVisual > .vignette,
   .phasePanel {
     animation: none;
   }
