@@ -327,22 +327,64 @@
   line-height: 1.55;
 }
 
-.channelRow {
-  margin: clamp(40px, 5vw, 64px) 0 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 32px 56px;
-  list-style: none;
-  color: var(--marketing-ink-soft);
+.channelTitle {
+  max-width: 900px;
+  margin: 0;
+  font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(2.75rem, 6vw, 5rem);
+  font-weight: 300;
+  letter-spacing: -0.05em;
+  line-height: 1;
+  text-wrap: balance;
 }
 
-.channelRow li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.channelGrid {
+  margin: clamp(56px, 7vw, 96px) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--marketing-line);
+  list-style: none;
+}
+
+.channelGrid li {
+  padding: 40px 32px 48px 0;
+  border-bottom: 1px solid var(--marketing-line);
+}
+
+.channelGrid svg {
+  color: var(--marketing-ink);
+}
+
+.channelGrid h3 {
+  margin: 40px 0 0;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.channelGrid p {
+  max-width: 320px;
+  margin: 8px 0 0;
+  color: var(--marketing-ink-soft);
   font-size: 15px;
-  letter-spacing: -0.01em;
+  line-height: 1.55;
+}
+
+@media (max-width: 960px) {
+  .channelGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .channelGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .channelGrid li {
+    padding: 32px 0 36px;
+  }
 }
 
 .split {

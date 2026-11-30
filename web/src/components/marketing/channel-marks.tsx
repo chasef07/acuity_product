@@ -12,19 +12,19 @@ const brandPaths = {
 
 function BrandMark({ path }: { path: string }) {
   return (
-    <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="56" height="56" fill="currentColor" aria-hidden="true">
       <path d={path} />
     </svg>
   )
 }
 
-const lucideProps = { size: 24, strokeWidth: 1.5, "aria-hidden": true } as const
+const lucideProps = { size: 56, strokeWidth: 1, "aria-hidden": true } as const
 
-export const channels: { name: string; mark: ReactNode }[] = [
-  { name: "Slack", mark: <BrandMark path={brandPaths.slack} /> },
-  { name: "Microsoft Teams", mark: <BrandMark path={brandPaths.teams} /> },
-  { name: "WhatsApp", mark: <BrandMark path={brandPaths.whatsapp} /> },
-  { name: "Email", mark: <Mail {...lucideProps} /> },
-  { name: "Text message", mark: <MessageSquare {...lucideProps} /> },
-  { name: "Phone", mark: <Phone {...lucideProps} /> },
+export const channels: { name: string; body: string; mark: ReactNode }[] = [
+  { name: "Slack", body: "Assign work in a direct message or a channel, and get updates in the thread.", mark: <BrandMark path={brandPaths.slack} /> },
+  { name: "Microsoft Teams", body: "Brief a Teammate in chat and approve its next step without leaving Teams.", mark: <BrandMark path={brandPaths.teams} /> },
+  { name: "WhatsApp", body: "Send a quick request from your phone and get the answer in the same chat.", mark: <BrandMark path={brandPaths.whatsapp} /> },
+  { name: "Email", body: "Forward a request or copy a Teammate in, and it replies when the work is done.", mark: <Mail {...lucideProps} /> },
+  { name: "Text message", body: "Text a Teammate from any phone, with no app to install.", mark: <MessageSquare {...lucideProps} /> },
+  { name: "Phone", body: "Call a Teammate and talk the task through, like you would with a colleague.", mark: <Phone {...lucideProps} /> },
 ]

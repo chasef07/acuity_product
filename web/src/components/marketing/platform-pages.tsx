@@ -428,17 +428,18 @@ export function TeammatesPageContent() {
       </section>
 
       <section className={`${styles.section} ${styles.sectionCanvas}`} aria-labelledby="teammates-channels">
-        <h2 className={styles.sectionTitle} id="teammates-channels">
-          Teammates work where your staff already do
+        <h2 className={styles.channelTitle} id="teammates-channels">
+          Teammates work where your staff already do.
         </h2>
         <p className={styles.sectionLead}>
           Message a Teammate the way you would message a colleague. It takes the request in the channel your team already uses and answers in the same place.
         </p>
-        <ul className={styles.channelRow}>
+        <ul className={styles.channelGrid}>
           {channels.map((channel) => (
             <li key={channel.name}>
               {channel.mark}
-              <span>{channel.name}</span>
+              <h3>{channel.name}</h3>
+              <p>{channel.body}</p>
             </li>
           ))}
         </ul>
