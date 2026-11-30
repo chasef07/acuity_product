@@ -11,6 +11,7 @@ export type Story = {
   href: string
   external: boolean
   art: StoryArt
+  image: string
   tone: "dark" | "light"
 }
 
@@ -21,6 +22,7 @@ export const stories: Story[] = [
     href: "/blog/abita-eye-group",
     external: false,
     art: "bars",
+    image: "/marketing/stories/abita.jpg",
     tone: "dark",
   },
   {
@@ -29,6 +31,7 @@ export const stories: Story[] = [
     href: liveKitCaseStudyUrl,
     external: true,
     art: "wave",
+    image: "/marketing/stories/livekit.jpg",
     tone: "dark",
   },
   {
@@ -37,6 +40,7 @@ export const stories: Story[] = [
     href: "/integrations/advancedmd",
     external: false,
     art: "calendar",
+    image: "/marketing/stories/advancedmd.jpg",
     tone: "light",
   },
   {
@@ -45,6 +49,7 @@ export const stories: Story[] = [
     href: modMedListingUrl,
     external: true,
     art: "network",
+    image: "/marketing/stories/reception.jpg",
     tone: "dark",
   },
   {
@@ -53,6 +58,7 @@ export const stories: Story[] = [
     href: "https://whitecottonvision.com/acuity-health",
     external: true,
     art: "rings",
-    tone: "dark",
+    image: "/marketing/stories/whitecotton.jpg",
+    tone: "light",
   },
 ]

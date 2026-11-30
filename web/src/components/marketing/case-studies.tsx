@@ -1,10 +1,10 @@
 "use client"
 
+import Image from "next/image"
 import Link from "next/link"
 import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
-import { StoryArt } from "./story-art"
 import type { Story } from "./stories"
 import styles from "./enterprise-site.module.css"
 
@@ -49,7 +49,7 @@ export function CaseStudies({ stories }: { stories: Story[] }) {
   return (
     <section className={styles.caseStudies} aria-labelledby="case-studies-title">
       <header className={styles.caseStudiesHeader}>
-        <h2 id="case-studies-title">Solving the problems that move patient access.</h2>
+        <h2 id="case-studies-title">Where Acuity is already at work.</h2>
         <div className={styles.caseStudyControls}>
           <button type="button" aria-label="Previous stories" disabled={edges.start} onClick={() => page(-1)}>
             <ChevronLeft size={18} aria-hidden="true" />
@@ -64,10 +64,16 @@ export function CaseStudies({ stories }: { stories: Story[] }) {
         {stories.map((story) => {
           const content = (
             <>
-              <StoryArt kind={story.art} />
-              <span className={styles.caseStudyTitle}>{story.title}</span>
-              <ArrowUpRight className={styles.caseStudyArrow} size={28} strokeWidth={1.5} aria-hidden="true" />
+              <Image
+                className={styles.caseStudyImage}
+                src={story.image}
+                alt=""
+                fill
+                sizes="(max-width: 640px) 84vw, 40vw"
+              />
               <span className={styles.caseStudyPartner}>{story.partner}</span>
+              <ArrowUpRight className={styles.caseStudyArrow} size={28} strokeWidth={1.5} aria-hidden="true" />
+              <span className={styles.caseStudyTitle}>{story.title}</span>
             </>
           )
           return (

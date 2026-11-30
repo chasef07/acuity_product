@@ -132,7 +132,7 @@ test("platform pages describe the agents and the staff systems", async ({ page }
 
 test("home shows case-study cards that page sideways", async ({ page }) => {
   await page.goto("/")
-  const stories = page.getByRole("region", { name: "Solving the problems that move patient access." })
+  const stories = page.getByRole("region", { name: "Where Acuity is already at work." })
   const cards = stories.getByRole("link")
   await expect(cards).toHaveCount(5)
   await expect(cards.first()).toContainText("11 patients on the phone at once")

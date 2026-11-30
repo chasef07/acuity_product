@@ -1773,36 +1773,47 @@
   color: var(--marketing-ink);
 }
 
-.caseStudyCard svg:first-child {
-  width: 100%;
-  height: 100%;
+.caseStudyCard::after {
   position: absolute;
   inset: 0;
+  background:
+    linear-gradient(180deg, rgb(16 16 14 / 0.35) 0%, transparent 22%),
+    linear-gradient(180deg, transparent 45%, rgb(16 16 14 / 0.6) 100%);
+  content: "";
+  pointer-events: none;
+}
+
+.caseStudyCard[data-tone="light"]::after {
+  background:
+    linear-gradient(180deg, rgb(244 242 237 / 0.45) 0%, transparent 22%),
+    linear-gradient(180deg, transparent 45%, rgb(244 242 237 / 0.7) 100%);
+}
+
+.caseStudyImage {
+  object-fit: cover;
   transition: transform 900ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.caseStudyCard:hover svg:first-child,
-.caseStudyCard:focus-visible svg:first-child {
+.caseStudyCard:hover .caseStudyImage,
+.caseStudyCard:focus-visible .caseStudyImage {
   transform: scale(1.05);
 }
 
-.caseStudyTitle {
-  max-width: 78%;
+.caseStudyPartner {
   position: absolute;
-  top: clamp(24px, 3.4vw, 48px);
-  left: clamp(24px, 3.4vw, 48px);
-  font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
-  font-size: clamp(1.5rem, 2.6vw, 2.5rem);
-  font-weight: 300;
-  letter-spacing: -0.04em;
-  line-height: 1.1;
-  text-wrap: balance;
+  z-index: 1;
+  top: clamp(24px, 3.4vw, 40px);
+  left: clamp(24px, 3.4vw, 40px);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
 }
 
 .caseStudyArrow {
   position: absolute;
-  top: clamp(24px, 3.4vw, 48px);
-  right: clamp(24px, 3.4vw, 48px);
+  z-index: 1;
+  top: clamp(24px, 3.4vw, 40px);
+  right: clamp(24px, 3.4vw, 40px);
   transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -1810,13 +1821,18 @@
   transform: translate(3px, -3px);
 }
 
-.caseStudyPartner {
+.caseStudyTitle {
+  max-width: 80%;
   position: absolute;
-  right: clamp(24px, 3.4vw, 48px);
+  z-index: 1;
   bottom: clamp(24px, 3.4vw, 40px);
-  font-size: clamp(1.1rem, 1.6vw, 1.5rem);
-  font-weight: 600;
-  letter-spacing: -0.03em;
+  left: clamp(24px, 3.4vw, 40px);
+  font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(1.25rem, 1.9vw, 1.75rem);
+  font-weight: 300;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  text-wrap: balance;
 }
 
 @media (max-width: 640px) {
@@ -1841,7 +1857,7 @@
     animation: none;
   }
 
-  .caseStudyCard svg:first-child,
+  .caseStudyImage,
   .caseStudyArrow,
   .navFeatureArt > * {
     transition: none;
