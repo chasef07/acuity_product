@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.11.0](https://github.com/chasef07/acuity_product/compare/v3.10.0...v3.11.0) (2026-11-30)
+
+
+### Features
+
+* **marketing:** photo and long-exposure imagery for platform pages and stories ([#668](https://github.com/chasef07/acuity_product/issues/668)) ([4e441ad](https://github.com/chasef07/acuity_product/commit/4e441ad78d1d32744462ce71a780ce2a23efb0d0))
+
 ## [3.10.0](https://github.com/chasef07/acuity_product/compare/v3.9.0...v3.10.0) (2026-11-29)
 
 
