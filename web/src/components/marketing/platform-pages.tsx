@@ -19,6 +19,7 @@ import {
 
 import { Atmosphere, type AtmosphereShape, type AtmosphereTone } from "./atmosphere"
 import { CaseStudies } from "./case-studies"
+import { channels } from "./channel-marks"
 import { MarketingFrame, type MarketingRoute } from "./enterprise-site"
 import { FeatureAccordion, PhaseTabs } from "./platform-interactive"
 import { stories, type StoryArt as StoryArtKind } from "./stories"
@@ -405,11 +406,6 @@ export function TeammatesPageContent() {
               visual: <Visual tone="stone" art="network" />,
             },
             {
-              title: "Chase follow-ups",
-              body: "Return missed calls, unanswered texts, and voicemails until every patient has an answer.",
-              visual: <Visual tone="dusk" art="wave" />,
-            },
-            {
               title: "Check coverage before the visit",
               body: "Check eligibility ahead of appointments and flag the patients whose coverage needs a person.",
               visual: <Visual tone="sand" art="rings" />,
@@ -431,7 +427,24 @@ export function TeammatesPageContent() {
         </div>
       </section>
 
-      <section className={`${styles.section} ${styles.sectionCanvas}`} aria-labelledby="teammates-trust">
+      <section className={`${styles.section} ${styles.sectionCanvas}`} aria-labelledby="teammates-channels">
+        <h2 className={styles.sectionTitle} id="teammates-channels">
+          Teammates work where your staff already do
+        </h2>
+        <p className={styles.sectionLead}>
+          Message a Teammate the way you would message a colleague. It takes the request in the channel your team already uses and answers in the same place.
+        </p>
+        <ul className={styles.channelRow}>
+          {channels.map((channel) => (
+            <li key={channel.name}>
+              {channel.mark}
+              <span>{channel.name}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className={styles.section} aria-labelledby="teammates-trust">
         <h2 className={styles.sectionTitle} id="teammates-trust">
           Built for patient data
         </h2>

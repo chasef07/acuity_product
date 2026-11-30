@@ -327,6 +327,24 @@
   line-height: 1.55;
 }
 
+.channelRow {
+  margin: clamp(40px, 5vw, 64px) 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px 56px;
+  list-style: none;
+  color: var(--marketing-ink-soft);
+}
+
+.channelRow li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
 .split {
   margin-top: clamp(40px, 5vw, 64px);
   display: grid;
