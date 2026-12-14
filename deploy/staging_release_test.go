@@ -2,12 +2,22 @@ package deploy_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/oasdiff/yaml3"
 )
+
+type releaseWorkflowStep struct {
+	If              string            `yaml:"if"`
+	With            map[string]string `yaml:"with"`
+	Run             string            `yaml:"run"`
+	ContinueOnError bool              `yaml:"continue-on-error"`
+	TimeoutMinutes  int               `yaml:"timeout-minutes"`
+}
 
 type releaseWorkflowJob struct {
 	If          string   `yaml:"if"`
@@ -15,10 +25,7 @@ type releaseWorkflowJob struct {
 	Environment struct {
 		Name string `yaml:"name"`
 	} `yaml:"environment"`
-	Steps []struct {
-		With map[string]string `yaml:"with"`
-		Run  string            `yaml:"run"`
-	} `yaml:"steps"`
+	Steps []releaseWorkflowStep `yaml:"steps"`
 }
 
 func readReleaseWorkflowJobs(t *testing.T) map[string]releaseWorkflowJob {
@@ -87,5 +94,42 @@ func TestStagingDeploysEveryVerifiedMainPushBeforeProduction(t *testing.T) {
 	if !strings.Contains(strings.Join(deploy.Needs, ","), "staging") ||
 		!strings.Contains(deploy.If, "needs.staging.result == 'success'") {
 		t.Errorf("production deploys without staging passing: needs %v, if %q", deploy.Needs, deploy.If)
+	}
+}
+
+func TestStagingScalesToZeroOnlyAfterItsReleasePasses(t *testing.T) {
+	steps := readReleaseWorkflowJobs(t)["staging"].Steps
+	release := slices.IndexFunc(steps, func(step releaseWorkflowStep) bool {
+		return strings.Contains(step.Run, "gcloud builds submit")
+	})
+	scale := slices.IndexFunc(steps, func(step releaseWorkflowStep) bool {
+		return strings.Contains(step.Run, "worker-pools update")
+	})
+	if release < 0 || scale <= release {
+		t.Fatalf("staging scales down at step %d, want after its release at step %d", scale, release)
+	}
+	if steps[scale].If != "" {
+		t.Errorf("staging scales down on %q, want only after a passing release", steps[scale].If)
+	}
+	if !steps[scale].ContinueOnError || steps[scale].TimeoutMinutes == 0 {
+		t.Error("a failed or hung staging scale-down would block the production deploy")
+	}
+
+	path, gcloudCapture, _ := installReleaseFakes(t)
+	command := exec.Command("bash", "-e", "-c", steps[scale].Run)
+	command.Env = []string{"PATH=" + path, "GCLOUD_CAPTURE=" + gcloudCapture}
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("scale staging down: %v\n%s", err, output)
+	}
+	const target = "\t--project=acuity-health-staging\t--region=us-east1\t"
+	want := []string{
+		"run\tworker-pools\tupdate\tacuity-worker" + target + "--instances=0\t--quiet",
+		"run\tservices\tupdate\tacuity-portal-api" + target + "--min=0\t--quiet",
+		"run\tservices\tupdate\tacuity-provider-ingress" + target + "--min=0\t--quiet",
+		"run\tservices\tupdate\tacuity-realtime" + target + "--min=0\t--quiet",
+		"run\tservices\tupdate\tacuity-web" + target + "--min=0\t--quiet",
+	}
+	if got := capturedGcloudCommands(t, gcloudCapture); !slices.Equal(got, want) {
+		t.Errorf("scale-down commands:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

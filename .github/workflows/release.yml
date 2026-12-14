@@ -86,6 +86,18 @@ jobs:
             --substitutions="_RELEASE_ENVIRONMENT=staging,_IMAGE_TAG=${RELEASE_SHA},_USABLE_DATABASE_CONNECTIONS=90,_PORTAL_API_URL=https://acuity-portal-api-2tl3beo4pq-ue.a.run.app,_REALTIME_URL=https://acuity-realtime-2tl3beo4pq-ue.a.run.app" \
             .
 
+      # Staging is idle between releases. The release restores the production
+      # minimums, so this runs after every one. A failure or hang here only costs
+      # money, so it must not fail the job that production waits for.
+      - name: Scale staging to zero until the next release
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          gcloud run worker-pools update acuity-worker --project=acuity-health-staging --region=us-east1 --instances=0 --quiet
+          for service in acuity-portal-api acuity-provider-ingress acuity-realtime acuity-web; do
+            gcloud run services update "$service" --project=acuity-health-staging --region=us-east1 --min=0 --quiet
+          done
+
   deploy:
     if: >-
       !cancelled() &&

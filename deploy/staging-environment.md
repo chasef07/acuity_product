@@ -8,8 +8,9 @@ Production still deploys only when release-please creates a release. Both use
 Staging keeps production's service names (`acuity-web`, `acuity-portal-api`,
 `acuity-provider-ingress`, `acuity-realtime`, `acuity-worker`,
 `acuity-migrate`) and production's sizing. The release script checks every
-live service against `production-runtime-contract.json`, so staging runs the
-production profile, not `nonproduction-runtime-contract.md`.
+live service against `production-runtime-contract.json`, so staging releases on
+the production profile, not `nonproduction-runtime-contract.md`. It scales to
+zero once the release passes; see [Deploys](#deploys).
 
 Staging must hold synthetic data only: no patients, production numbers, clinic
 staff, or production credentials. The only real accounts are the Acuity team's.
@@ -83,3 +84,17 @@ to `main` to `acuity-health-staging` with `_RELEASE_ENVIRONMENT=staging`.
 Production deploys a release only after that job passes. The staging job uses
 literal project, identity, and URL values rather than `vars`, because a missing
 staging variable would fall back to the repository's production value.
+
+After a release passes, the job scales staging to zero, because it is idle
+between releases. The services start again on the first request, which is slower
+than usual. The worker does not: nothing queued in staging is processed until
+the next release, or until you start it by hand:
+
+```sh
+gcloud run worker-pools update acuity-worker \
+  --project acuity-health-staging --region us-east1 --instances 1
+```
+
+Set `--instances 0` when you are done. A failed release skips the scale-down, so
+whatever it started keeps running. If only the scale-down fails, the job still
+passes and the failed step shows on the workflow run.
