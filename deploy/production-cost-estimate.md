@@ -1,19 +1,20 @@
 # Lean production monthly cost estimate
 
-Expected Google Cloud infrastructure cost is approximately **$228/month USD**,
+Expected Google Cloud infrastructure cost is approximately **$190/month USD**,
 with a **$250/month planning budget**, before credits, free tiers, committed-use
 discounts, taxes, and Telnyx charges.
 
-This is a rate-card model updated 2026-08-08, not a billing quote or deployed
-usage measurement. It assumes `us-east1`, 730 hours/month, 10 Staff logged in
+This is a rate-card model updated 2026-08-08, with the Cloud SQL CPU and memory
+rows updated 2026-12-14. It is not a billing quote or deployed usage
+measurement. It assumes `us-east1`, 730 hours/month, 10 Staff logged in
 for 176 hours/month, one realtime instance active for those hours, the initial
 50 GiB Cloud SQL disk, 50 GiB of used Cloud SQL backups, and 50 GB of
 recordings in regional Standard storage.
 
 | Item | Assumption | Monthly |
 | --- | --- | ---: |
-| Cloud SQL CPU | Enterprise general-purpose, 2 × $30.149/vCPU-month | $60.30 |
-| Cloud SQL memory | 8 × $5.11/GiB-month | $40.88 |
+| Cloud SQL CPU | Enterprise general-purpose, 1 × $30.149/vCPU-month | $30.15 |
+| Cloud SQL memory | 6.5 × $5.11/GiB-month | $33.22 |
 | Cloud SQL SSD | 50 × $0.34/GiB-month | $17.00 |
 | Cloud SQL backups | 50 GiB in `us-east1` × $0.08/GiB-month | $4.00 |
 | Worker pool | 1 vCPU / 0.5 GiB, one fixed instance for 730 hours | $31.17 |
@@ -24,7 +25,7 @@ recordings in regional Standard storage.
 | Recording storage | 50 GB Standard storage in `us-east1` | $1.00 |
 | Secrets and image storage | 15 active secret versions and about 1 GB image storage | $0.64 |
 | Logging | below the first 50 GiB/project/month | $0.00 |
-| **Expected total** | before free tiers or discounts | **$228.29** |
+| **Expected total** | before free tiers or discounts | **$190.48** |
 
 Rates and billing behavior come from Google's current
 [Cloud SQL pricing](https://cloud.google.com/sql/pricing),
@@ -34,7 +35,7 @@ Rates and billing behavior come from Google's current
 [Secret Manager pricing](https://cloud.google.com/secret-manager/pricing), and
 [Cloud Logging pricing](https://cloud.google.com/logging).
 
-The $250 planning budget leaves about $22 for higher active-request time,
+The $250 planning budget leaves about $60 for higher active-request time,
 artifact growth, secret access, log volume, and small rate/usage variance. The
 estimate excludes Telnyx voice/SMS/recording charges, SMTP, domains, internet
 egress, Cloud Build, support plans, and the temporary Cloud SQL instance used

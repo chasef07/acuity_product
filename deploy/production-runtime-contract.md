@@ -18,7 +18,7 @@ assumption. Measured Florida-to-`us-east1` latency remains a live release gate.
 | Product | Cloud SQL for PostgreSQL 16 |
 | Edition | Enterprise, not Enterprise Plus |
 | Availability | Single-zone (`ZONAL`), no automatic failover |
-| Compute | 2 vCPU / 8 GiB |
+| Compute | 1 vCPU / 6.5 GiB |
 | Storage | 50 GiB SSD initially, automatic growth on, alert before growth |
 | Recovery | Daily automated backup at 04:00 UTC in `us-east1`, seven retained backups, seven days of PITR logs |
 | Protection | Deletion protection on |
