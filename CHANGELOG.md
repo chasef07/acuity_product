@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.11.1](https://github.com/chasef07/acuity_product/compare/v3.11.0...v3.11.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps:** build with Go 1.27.5 to clear four standard library advisories ([#671](https://github.com/chasef07/acuity_product/issues/671)) ([a72a27f](https://github.com/chasef07/acuity_product/commit/a72a27fd6188243b4eec69155b74ff4fc33292fb))
+
+
+### Performance Improvements
+
+* **calling:** accept the softphone state validator in a preflight-cacheable header ([#675](https://github.com/chasef07/acuity_product/issues/675)) ([21fb8b7](https://github.com/chasef07/acuity_product/commit/21fb8b7a54c1bca1ccb05afd8e27460b1c9103bb))
+* **worker:** poll slowly while every queue is quiet ([#674](https://github.com/chasef07/acuity_product/issues/674)) ([e0e6023](https://github.com/chasef07/acuity_product/commit/e0e6023e58a26a97866f0a9333d1325b6867b12b))
+
 ## [3.11.0](https://github.com/chasef07/acuity_product/compare/v3.10.0...v3.11.0) (2026-11-30)
 
 
