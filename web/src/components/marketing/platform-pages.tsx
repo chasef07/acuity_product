@@ -51,7 +51,7 @@ function Plate({
   )
 }
 
-function PageHero({
+export function PageHero({
   plate,
   eyebrow,
   title,
@@ -101,7 +101,7 @@ function Tiles({
   )
 }
 
-function FeatureGrid({
+export function FeatureGrid({
   items,
 }: {
   items: Array<{ icon: ReactNode; title: string; body: string }>
@@ -183,7 +183,7 @@ function PlatformTrio({ current }: { current: MarketingRoute }) {
   )
 }
 
-function CtaBand() {
+export function CtaBand() {
   return (
     <Plate src="/marketing/plates/cta-band.jpg" tone="dark" sizes="100vw" className={styles.ctaBand}>
       <h2>Let’s redesign one patient-access workflow together.</h2>
@@ -202,7 +202,7 @@ function Visual({ image, vignette }: { image: string; vignette: Vignette }) {
   )
 }
 
-const iconProps = { size: 22, strokeWidth: 1.5, "aria-hidden": true } as const
+export const iconProps = { size: 22, strokeWidth: 1.5, "aria-hidden": true } as const
 
 export function AgentsPageContent() {
   return (

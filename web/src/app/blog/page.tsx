@@ -10,9 +10,9 @@ import { createPublicPageMetadata } from "@/lib/site"
 
 export const metadata = createPublicPageMetadata({
   path: "/blog",
-  title: "Blog",
+  title: "AI Receptionist & Voice AI Blog",
   description:
-    "Stories, announcements, and product updates from Acuity Health on building AI agents for medical practices.",
+    "Guides, case studies, and engineering notes on AI receptionists, answering services, and voice AI agents for medical practices.",
 })
 
 const liveKitStory = {

@@ -80,6 +80,11 @@ export type MarketingRoute =
   | "/terms-of-service"
   | "/security"
   | "/blog"
+  | "/ai-receptionist"
+  | "/ai-receptionist-for-ophthalmology"
+  | "/ophthalmology-answering-service"
+  | "/after-hours-answering-service-ophthalmology"
+  | "/faq"
 
 const footerNavigation = [
   {

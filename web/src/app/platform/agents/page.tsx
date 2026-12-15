@@ -3,9 +3,9 @@ import { createPublicPageMetadata } from "@/lib/site"
 
 export const metadata = createPublicPageMetadata({
   path: "/platform/agents",
-  title: "Acuity Agents: Voice AI for Medical Practices",
+  title: "AI Voice Agents for Medical Practices",
   description:
-    "Acuity Agents answer patient calls, book in AdvancedMD, confirm accepted insurance, and hand unresolved requests to staff with context.",
+    "AI voice agents that answer patient calls 24/7, book appointments in AdvancedMD, confirm accepted insurance, and hand off to staff with context.",
 })
 
 export default function AgentsPage() {

@@ -24,14 +24,15 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const post = getBlogPost((await params).slug)
   if (!post) notFound()
   const path = `/blog/${post.slug}`
+  const title = post.metaTitle ?? post.title
   return {
-    title: post.title,
+    title,
     description: post.description,
     authors: [{ name: post.author.name }],
     alternates: { canonical: path },
     openGraph: {
       type: "article",
-      title: post.title,
+      title,
       description: post.dek,
       url: path,
       siteName: siteConfig.name,
@@ -41,7 +42,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     },
     twitter: {
       card: "summary_large_image",
-      title: post.title,
+      title,
       description: post.dek,
       creator: post.author.x ? `@${post.author.x}` : undefined,
     },
@@ -61,7 +62,9 @@ export default async function BlogPostPage({ params }: PageProps) {
     description: post.description,
     datePublished: post.date,
     url,
-    author: { "@type": "Person", name: post.author.name },
+    author: post.author.organization
+      ? { "@id": `${siteConfig.url}/#organization` }
+      : { "@type": "Person", name: post.author.name },
     publisher: { "@id": `${siteConfig.url}/#organization` },
   }
 
@@ -81,7 +84,7 @@ export default async function BlogPostPage({ params }: PageProps) {
           </Link>
           <p className={styles.meta}>
             <span>
-              {post.author.name}, {post.author.role}
+              {post.author.role ? `${post.author.name}, ${post.author.role}` : post.author.name}
             </span>
             <span className={styles.metaDivider} aria-hidden="true" />
             <span>{formatBlogDate(post.date)}</span>

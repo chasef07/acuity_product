@@ -195,7 +195,7 @@ test("blog index features the latest post above a cover grid", async ({ page }) 
   await expect(page.getByRole("link", { name: /Read the article/ })).toHaveAttribute("href", "/blog/abita-eye-group")
   await expect(page.getByText("Stories, announcements, and product updates.")).toBeVisible()
   const posts = page.getByRole("main").getByRole("listitem")
-  await expect(posts).toHaveCount(4)
+  await expect(posts).toHaveCount(14)
   await page.getByRole("button", { name: "Customer stories" }).click()
   await expect(posts).toHaveCount(2)
   await expect(posts.getByRole("link").first()).toHaveAttribute("href", "/blog/abita-eye-group")
@@ -205,22 +205,31 @@ test("blog index features the latest post above a cover grid", async ({ page }) 
   )
 })
 
-test("retired commercial routes and their legacy aliases return 404", async ({
-  request,
-}) => {
-  for (const route of [
-    "/ai-receptionist-for-ophthalmology",
-    "/ai-receptionist-vs-medical-answering-service",
-    "/case-studies/ophthalmology-patient-access",
-    "/faq",
-    "/specialties/ophthalmology",
-    "/ophthalmology-answering-service",
-    "/after-hours-answering-service-ophthalmology",
-    "/insights/best-ai-answering-service-ophthalmology",
-    "/insights/ai-receptionist-vs-traditional-answering-service",
-  ]) {
-    expect((await request.get(route, { maxRedirects: 0 })).status()).toBe(404)
+test("restored SEO landing pages and articles render as indexable pages", async ({ page }) => {
+  const landingPages = [
+    ["/ai-receptionist", "AI Receptionist for Medical Practices | Acuity Health"],
+    ["/ai-receptionist-for-ophthalmology", "AI Receptionist for Ophthalmology Practices | Acuity Health"],
+    ["/ophthalmology-answering-service", "Ophthalmology Answering Service Alternative | Acuity Health"],
+    ["/after-hours-answering-service-ophthalmology", "Ophthalmology After-Hours Answering Service | Acuity Health"],
+    ["/faq", "AI Receptionist FAQ for Medical Practices | Acuity Health"],
+  ] as const
+
+  for (const [route, title] of landingPages) {
+    const response = await page.goto(route)
+    expect(response?.status()).toBe(200)
+    await expect(page).toHaveTitle(title)
+    await expect(page.locator("h1")).toHaveCount(1)
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://acuityhealth.io${route}`)
+    const schemas = await page.locator('script[type="application/ld+json"]').allTextContents()
+    expect(schemas.some((schema) => schema.includes('"FAQPage"'))).toBe(true)
   }
+
+  await page.goto("/blog/the-cost-of-a-missed-call-in-ophthalmology")
+  await expect(page.locator("h1")).toHaveCount(1)
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    "https://acuityhealth.io/blog/the-cost-of-a-missed-call-in-ophthalmology",
+  )
 })
 
 test("work with us links land at the top with navigation pinned while scrolling", async ({
@@ -289,6 +298,23 @@ test("legacy SEO routes redirect only to equivalent current pages", async ({ req
     ["/partners", "/integrations"],
     ["/partnerships", "/integrations"],
     ["/method", "/platform/strategy"],
+    ["/insights", "/blog"],
+    ["/insights/after-hours-call-capture-ophthalmology", "/blog/after-hours-call-capture-ophthalmology"],
+    ["/insights/ai-receptionist-vs-traditional-answering-service", "/blog/ai-receptionist-vs-traditional-answering-service"],
+    ["/insights/ai-receptionists-first-layer-of-triage-eye-care", "/blog/ai-receptionists-first-layer-of-triage-eye-care"],
+    ["/insights/best-ai-answering-service-dermatology", "/blog/best-ai-answering-service-dermatology"],
+    ["/insights/best-ai-answering-service-ophthalmology", "/blog/best-ai-answering-service-ophthalmology"],
+    ["/insights/front-desk-overload-what-to-fix-first", "/blog/front-desk-overload-what-to-fix-first"],
+    ["/insights/how-eye-care-practices-should-measure-patient-engagement", "/blog/how-eye-care-practices-should-measure-patient-engagement"],
+    ["/insights/medical-vs-cosmetic-dermatology-call-triage", "/blog/medical-vs-cosmetic-dermatology-call-triage"],
+    ["/insights/patient-engagement-starts-before-the-visit", "/blog/patient-engagement-starts-before-the-visit"],
+    ["/insights/the-cost-of-a-missed-call-in-ophthalmology", "/blog/the-cost-of-a-missed-call-in-ophthalmology"],
+    ["/insights/hidden-cost-of-missed-calls-ophthalmology", "/blog/the-cost-of-a-missed-call-in-ophthalmology"],
+    ["/ai-receptionist-vs-medical-answering-service", "/blog/ai-receptionist-vs-traditional-answering-service"],
+    ["/medical-answering-service-alternative", "/ophthalmology-answering-service"],
+    ["/specialties/ophthalmology", "/ai-receptionist-for-ophthalmology"],
+    ["/specialties/dermatology", "/ai-receptionist"],
+    ["/case-studies/ophthalmology-patient-access", "/blog/abita-eye-group"],
   ] as const
 
   for (const [source, destination] of redirects) {
@@ -308,13 +334,9 @@ test("legacy SEO routes redirect only to equivalent current pages", async ({ req
   )
 
   for (const route of [
-    "/insights",
     "/press",
     "/blog/database-is-your-brain",
     "/insights/how-ai-can-improve-front-desk-efficiency",
-    "/insights/hidden-cost-of-missed-calls-ophthalmology",
-    "/insights/after-hours-call-capture-ophthalmology",
-    "/insights/ai-receptionists-first-layer-of-triage-eye-care",
   ]) {
     expect((await request.get(route, { maxRedirects: 0 })).status()).toBe(404)
   }
@@ -340,6 +362,12 @@ test("new public pages and navigation remain usable on mobile", async ({ page })
     "/security",
     "/privacy-policy",
     "/terms-of-service",
+    "/ai-receptionist",
+    "/ai-receptionist-for-ophthalmology",
+    "/ophthalmology-answering-service",
+    "/after-hours-answering-service-ophthalmology",
+    "/faq",
+    "/blog/ai-receptionist-vs-traditional-answering-service",
   ]) {
     await page.goto(route)
     const dimensions = await page.evaluate(() => ({
@@ -394,9 +422,9 @@ test("public pages expose canonical metadata and browser identity assets", async
     {
       route: "/integrations",
       canonical: "https://acuityhealth.io/integrations",
-      title: "Partnerships & EHR Integrations | Acuity Health",
+      title: "AI Receptionist EHR Integrations & Partners | Acuity Health",
       description:
-        "Acuity Health’s AI receptionist connects to AdvancedMD, is available on the ModMed SynapSYS Marketplace, checks insurance eligibility through Stedi, and runs on LiveKit voice AI.",
+        "Connect an AI receptionist to AdvancedMD, find us on the ModMed SynapSYS Marketplace, and check eligibility through Stedi. Built on LiveKit voice AI.",
     },
     {
       route: "/integrations/stedi",
@@ -407,16 +435,16 @@ test("public pages expose canonical metadata and browser identity assets", async
     {
       route: "/integrations/advancedmd",
       canonical: "https://acuityhealth.io/integrations/advancedmd",
-      title: "AI Agents for AdvancedMD | Acuity Health",
+      title: "AdvancedMD AI Receptionist & Scheduling | Acuity Health",
       description:
-        "Acuity Health is an AdvancedMD marketplace partner. Answer calls 24/7, schedule directly in AdvancedMD, and hand unresolved requests to staff with context.",
+        "AI receptionist from an AdvancedMD marketplace partner: answer patient calls 24/7, book directly in AdvancedMD by your rules, and hand off to staff.",
     },
     {
       route: "/platform/agents",
       canonical: "https://acuityhealth.io/platform/agents",
-      title: "Acuity Agents: Voice AI for Medical Practices | Acuity Health",
+      title: "AI Voice Agents for Medical Practices | Acuity Health",
       description:
-        "Acuity Agents answer patient calls, book in AdvancedMD, confirm accepted insurance, and hand unresolved requests to staff with context.",
+        "AI voice agents that answer patient calls 24/7, book appointments in AdvancedMD, confirm accepted insurance, and hand off to staff with context.",
     },
     {
       route: "/platform/systems",
@@ -435,9 +463,9 @@ test("public pages expose canonical metadata and browser identity assets", async
     {
       route: "/platform/deployment",
       canonical: "https://acuityhealth.io/platform/deployment",
-      title: "Deployment: On-Site Rollout of AI Agents | Acuity Health",
+      title: "AI Agent Deployment for Medical Practices | Acuity Health",
       description:
-        "Acuity Health's founders go on-site, build the agent around your workflow, and stay through rollout until your team owns it.",
+        "Our founders go on-site, build your AI agent around real front-desk workflows, pilot it against agreed KPIs, and stay until your team owns it.",
     },
     {
       route: "/platform/strategy",
@@ -449,9 +477,23 @@ test("public pages expose canonical metadata and browser identity assets", async
     {
       route: "/who-we-are",
       canonical: "https://acuityhealth.io/who-we-are",
-      title: "Patient Access AI Company & Founders | Acuity Health",
+      title: "About Us: Founders & Clinical Leadership | Acuity Health",
       description:
-        "Meet Acuity Health’s founders and Chief Medical Officer Michael Venincasa, MD, bringing operational and clinical expertise to medical AI.",
+        "Meet Acuity Health co-founders Kyle Shechtman and Chase Fagen and CMO Michael Venincasa, MD, building AI agents for medical practices.",
+    },
+    {
+      route: "/blog",
+      canonical: "https://acuityhealth.io/blog",
+      title: "AI Receptionist & Voice AI Blog | Acuity Health",
+      description:
+        "Guides, case studies, and engineering notes on AI receptionists, answering services, and voice AI agents for medical practices.",
+    },
+    {
+      route: "/ai-receptionist",
+      canonical: "https://acuityhealth.io/ai-receptionist",
+      title: "AI Receptionist for Medical Practices | Acuity Health",
+      description:
+        "An AI receptionist for medical practices: answers patient calls 24/7, books directly in AdvancedMD by your rules, and hands off to staff with context.",
     },
     {
       route: "/work-with-us",

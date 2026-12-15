@@ -3,9 +3,9 @@ import { createPublicPageMetadata } from "@/lib/site"
 
 export const metadata = createPublicPageMetadata({
   path: "/integrations",
-  title: "Partnerships & EHR Integrations",
+  title: "AI Receptionist EHR Integrations & Partners",
   description:
-    "Acuity Health’s AI receptionist connects to AdvancedMD, is available on the ModMed SynapSYS Marketplace, checks insurance eligibility through Stedi, and runs on LiveKit voice AI.",
+    "Connect an AI receptionist to AdvancedMD, find us on the ModMed SynapSYS Marketplace, and check eligibility through Stedi. Built on LiveKit voice AI.",
 })
 
 export default function IntegrationsPage() {

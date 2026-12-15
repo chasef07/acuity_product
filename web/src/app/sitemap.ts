@@ -28,7 +28,27 @@ const publicRoutes = [
   },
   { path: "/who-we-are", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-09-06" },
   { path: "/work-with-us", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-09-06" },
-  { path: "/blog", changeFrequency: "weekly", priority: 0.7, lastModified: "2026-10-06" },
+  { path: "/blog", changeFrequency: "weekly", priority: 0.7, lastModified: "2026-12-15" },
+  { path: "/ai-receptionist", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-15" },
+  {
+    path: "/ai-receptionist-for-ophthalmology",
+    changeFrequency: "monthly",
+    priority: 0.8,
+    lastModified: "2026-12-15",
+  },
+  {
+    path: "/ophthalmology-answering-service",
+    changeFrequency: "monthly",
+    priority: 0.7,
+    lastModified: "2026-12-15",
+  },
+  {
+    path: "/after-hours-answering-service-ophthalmology",
+    changeFrequency: "monthly",
+    priority: 0.7,
+    lastModified: "2026-12-15",
+  },
+  { path: "/faq", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-12-15" },
 ] as const
 
 export default function sitemap(): MetadataRoute.Sitemap {

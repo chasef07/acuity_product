@@ -3,9 +3,9 @@ import { createPublicPageMetadata } from "@/lib/site"
 
 export const metadata = createPublicPageMetadata({
   path: "/integrations/advancedmd",
-  title: "AI Agents for AdvancedMD",
+  title: "AdvancedMD AI Receptionist & Scheduling",
   description:
-    "Acuity Health is an AdvancedMD marketplace partner. Answer calls 24/7, schedule directly in AdvancedMD, and hand unresolved requests to staff with context.",
+    "AI receptionist from an AdvancedMD marketplace partner: answer patient calls 24/7, book directly in AdvancedMD by your rules, and hand off to staff.",
 })
 
 export default function AdvancedMDPage() {
