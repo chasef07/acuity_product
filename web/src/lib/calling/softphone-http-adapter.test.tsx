@@ -63,3 +63,20 @@ test("a wrap-up sends its closures, and leaves the field out when nothing is tic
     },
   ])
 })
+
+test("a state poll sends its validator in a header that keeps the browser's cached preflight, and reads 304 as unchanged", async (t) => {
+  process.env.NEXT_PUBLIC_PORTAL_API_URL = "http://portal.test"
+  clearAccessToken()
+  const polls: Request[] = []
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    if (input === "/api/auth/token") return Response.json({ token: "synthetic-token" })
+    const request = input as Request
+    assert.equal(new URL(request.url).pathname, "/v1/calling/state")
+    polls.push(request)
+    return new Response(null, { status: 304, headers: { ETag: 'W/"synthetic"' } })
+  })
+  const result = await createSoftphoneHTTPAdapter().readState({ etag: 'W/"synthetic"' })
+  assert.deepEqual(result, { status: "not-modified", etag: 'W/"synthetic"' })
+  assert.equal(polls[0].headers.get("X-Calling-State-ETag"), 'W/"synthetic"')
+  assert.equal(polls[0].headers.get("If-None-Match"), null)
+})

@@ -85,7 +85,7 @@ export function createSoftphoneHTTPAdapter(): SoftphoneBackend {
       const result = await getCallingState({
         client,
         headers: {
-          ...(input.etag ? { "If-None-Match": input.etag } : {}),
+          ...(input.etag ? { "X-Calling-State-ETag": input.etag } : {}),
           ...(input.changeReport ? { "X-Calling-Change": input.changeReport } : {}),
         },
         signal,
