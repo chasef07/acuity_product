@@ -186,7 +186,7 @@ func TestConditionalCallingStateReturnsNotModifiedUntilTheBodyChanges(t *testing
 		t.Fatalf("create expired-lease Calling state request: %v", err)
 	}
 	expiredRequest.Header.Set("Authorization", "Bearer conditional-token")
-	expiredRequest.Header.Set("If-None-Match", etag)
+	expiredRequest.Header.Set("X-Calling-State-ETag", etag)
 	expired, err := server.Client().Do(expiredRequest)
 	if err != nil {
 		t.Fatalf("read expired-lease Calling state: %v", err)
@@ -298,14 +298,16 @@ func TestCallingStateLogsTheBrowserCallingChangeReport(t *testing.T) {
 		t.Fatalf("create Calling state preflight: %v", err)
 	}
 	preflight.Header.Set("Origin", "http://localhost:3000")
-	preflight.Header.Set("Access-Control-Request-Headers", "authorization,if-none-match,x-calling-change")
+	preflight.Header.Set("Access-Control-Request-Headers", "authorization,x-calling-change,x-calling-state-etag")
 	allowed, err := server.Client().Do(preflight)
 	if err != nil {
 		t.Fatalf("send Calling state preflight: %v", err)
 	}
 	_ = allowed.Body.Close()
-	if !strings.Contains(allowed.Header.Get("Access-Control-Allow-Headers"), "X-Calling-Change") {
-		t.Fatalf("preflight allowed headers = %q", allowed.Header.Get("Access-Control-Allow-Headers"))
+	for _, header := range []string{"X-Calling-Change", "X-Calling-State-ETag", "If-None-Match"} {
+		if !strings.Contains(allowed.Header.Get("Access-Control-Allow-Headers"), header) {
+			t.Fatalf("preflight allowed headers = %q, want %s", allowed.Header.Get("Access-Control-Allow-Headers"), header)
+		}
 	}
 
 	for _, report := range []string{
@@ -356,12 +358,27 @@ func assertCallingStateNotModified(
 	scenario string,
 ) {
 	t.Helper()
+	for _, validatorHeader := range []string{"X-Calling-State-ETag", "If-None-Match"} {
+		assertCallingStateNotModifiedFor(t, client, target, token, validatorHeader, etag, scenario+" with "+validatorHeader)
+	}
+}
+
+func assertCallingStateNotModifiedFor(
+	t *testing.T,
+	client *http.Client,
+	target string,
+	token string,
+	validatorHeader string,
+	etag string,
+	scenario string,
+) {
+	t.Helper()
 	request, err := http.NewRequest(http.MethodGet, target, nil)
 	if err != nil {
 		t.Fatalf("create Calling state request after %s: %v", scenario, err)
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("If-None-Match", etag)
+	request.Header.Set(validatorHeader, etag)
 	response, err := client.Do(request)
 	if err != nil {
 		t.Fatalf("read Calling state after %s: %v", scenario, err)
