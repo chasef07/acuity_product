@@ -13,18 +13,18 @@ Only `ACUITY_RUNTIME_ROLE` changes.
 | `portal-api` | service | 20 | 0 | 3 | 4 | 0 | 1500 ms |
 | `provider-ingress` | service | 20 | 0 | 2 | 2 | 0 | 1500 ms |
 | `realtime` | service | 50 | 0 | 2 | 3 | 1 direct `LISTEN` | 1500 ms |
-| `worker` | worker pool | 17 lanes / instance (1 provider-command coordinator + 10 effect executors) | 2 | 2 | 2 | 0 | 1500 ms |
+| `worker` | worker pool | 17 lanes / instance (1 provider-command coordinator + 10 effect executors) | 2 | 2 | 2 | 1 direct `LISTEN` | 1500 ms |
 | `migrate` | job | one task | 0 | 1 | 2 | 0 | 5000 ms |
 
 One fully scaled revision can use at most:
 
-`(2×3) + (3×4) + (2×2) + (2×(3+1)) + (2×2) + (1×2) = 36`
+`(2×3) + (3×4) + (2×2) + (2×(3+1)) + (2×(2+1)) + (1×2) = 38`
 connections.
 
 A conservative rolling-deployment calculation allows two complete revisions,
-so the bounded rollout peak is 72. A 20 percent operating margin raises the
-required application budget to 87. Reserving 10 connections for database
-administration makes the minimum database capacity input 97. Deployment must
+so the bounded rollout peak is 76. A 20 percent operating margin raises the
+required application budget to 92. Reserving 10 connections for database
+administration makes the minimum database capacity input 102. Deployment must
 stop if the selected
 database cannot supply that budget; lowering max instances or pool sizes is the
 safe correction.
@@ -34,7 +34,11 @@ Worker pools do not expose request concurrency or autoscale from zero; rollout
 uses an instance split between revisions while keeping the total fixed.
 Each instance runs six fixed receipt, recovery, messaging, AI, and maintenance
 lanes plus one provider-command claim coordinator and ten effect executors. Its
-two-connection pool remains the hard database-concurrency bound. The single
+two-connection pool remains the hard database-concurrency bound. After two
+minutes with no enqueued or processed work, every lane polls every five seconds
+until an enqueue notification on its dedicated `LISTEN` connection, or work a
+poll finds, returns it to the cadences below; without that connection it never
+slows. The single
 coordinator polls every 250 milliseconds, claims at most eight commands before
 yielding, and dispatches each committed claim to an available executor. Command
 claims lock a Call only while committing one command as `SENDING`; provider I/O

@@ -380,6 +380,7 @@ func runWorker(
 	if err != nil {
 		return err
 	}
+	go listenForWorkerWake(ctx, config.DatabaseURL, runner, workerWakeCheckInterval)
 	slog.Info("runtime_ready", "role", config.Role)
 	return runner.Run(ctx)
 }
@@ -407,6 +408,8 @@ func productionWorkerConfig(acquireTimeout, credentialInterval time.Duration) wo
 		IdleBackoffMax:                2 * time.Second,
 		ErrorBackoffMin:               250 * time.Millisecond,
 		ErrorBackoffMax:               10 * time.Second,
+		QuietAfter:                    2 * time.Minute,
+		QuietInterval:                 5 * time.Second,
 	}
 }
 

@@ -30,7 +30,7 @@
     "maximumRetries": 0
   },
   "operatorHeadroom": 3,
-  "requiredDatabaseConnections": 36,
+  "requiredDatabaseConnections": 38,
   "runtimes": [
     {
       "name": "web",
@@ -97,7 +97,7 @@
       "minimumInstances": 1,
       "maximumInstances": 1,
       "poolMaximum": 2,
-      "dedicatedConnections": 0,
+      "dedicatedConnections": 1,
       "acquisitionTimeoutMilliseconds": 1500
     }
   ]

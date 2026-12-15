@@ -158,7 +158,7 @@ case "$ACUITY_DEPLOYMENT_PROFILE" in
       printf 'portal-api\tservice\t20\t0\t3\t4\t0\t1500\t0\t0\t0\t0\t1\t512\trequest-based\t%s\n' "$GCP_REGION"
       printf 'provider-ingress\tservice\t20\t0\t2\t2\t0\t1500\t0\t0\t0\t0\t1\t512\trequest-based\t%s\n' "$GCP_REGION"
       printf 'realtime\tservice\t50\t0\t2\t3\t1\t1500\t300\t30\t5\t0\t1\t512\trequest-based\t%s\n' "$GCP_REGION"
-      printf 'worker\tworker-pool\t0\t2\t2\t2\t0\t1500\t0\t0\t0\t0\t1\t512\tinstance-based\t%s\n' "$GCP_REGION"
+      printf 'worker\tworker-pool\t0\t2\t2\t2\t1\t1500\t0\t0\t0\t0\t1\t512\tinstance-based\t%s\n' "$GCP_REGION"
       printf 'migrate\tjob\t0\t0\t1\t2\t0\t5000\t0\t0\t0\t0\t1\t512\tinstance-based\t%s\n' "$GCP_REGION"
     )
     ;;

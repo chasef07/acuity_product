@@ -191,12 +191,12 @@ func TestProductionReleaseRejectsInsufficientDatabaseCapacityBeforeCloudMutation
 		"PATH=" + path,
 		"GCLOUD_CAPTURE=" + gcloudCapture,
 		"CURL_CAPTURE=" + curlCapture,
-	}, environmentWithValue(releaseEnvironment(), "USABLE_DATABASE_CONNECTIONS", "35")...)
+	}, environmentWithValue(releaseEnvironment(), "USABLE_DATABASE_CONNECTIONS", "37")...)
 	output, err := command.CombinedOutput()
 	if err == nil {
 		t.Fatalf("release unexpectedly accepted insufficient database capacity:\n%s", output)
 	}
-	if !strings.Contains(string(output), "production requires at least 36 usable database connections; measured 35") {
+	if !strings.Contains(string(output), "production requires at least 38 usable database connections; measured 37") {
 		t.Fatalf("release returned the wrong capacity error:\n%s", output)
 	}
 	captured, err := os.ReadFile(gcloudCapture)
@@ -706,7 +706,7 @@ func releaseEnvironment() []string {
 		"WEB_IMAGE=web",
 		"IMAGE_TAG=0123456789abcdef0123456789abcdef01234567",
 		"DEPLOYMENT_ID=release-1234",
-		"USABLE_DATABASE_CONNECTIONS=36",
+		"USABLE_DATABASE_CONNECTIONS=38",
 		"PORTAL_API_URL=https://portal.example",
 		"REALTIME_URL=https://realtime.example",
 	}

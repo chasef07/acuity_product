@@ -47,7 +47,7 @@ capacity while the warm floor and local pools reflect the measured pilot load.
 | `portal-api` | service | request | 8 | 1 | 3 | 4 | 0 |
 | `provider-ingress` | service | request | 20 | 1 | 2 | 1 | 0 |
 | `realtime` | service | request | 50 | 1 | 2 | 1 | 1 `LISTEN` |
-| `worker` | worker pool | instance | n/a | 1 fixed | 1 fixed | 2 | 0 |
+| `worker` | worker pool | instance | n/a | 1 fixed | 1 fixed | 2 | 1 `LISTEN` |
 
 The realtime service explicitly keeps Cloud Run's request timeout at 300
 seconds. The application rotates each SSE stream between 240 and 270 seconds
@@ -85,12 +85,12 @@ Only the worker pool gets a rollout-overlap multiplier:
 
 ```text
 request services under configured service caps  20
-two worker revisions                  2 × 2 =     4
+two worker revisions            2 × (2 + 1) =     6
 one migration task, pool max 1                   1
 one extra instance per request role               8
 operator/database-operations headroom            3
                                                   --
-required usable application connections         36
+required usable application connections         38
 ```
 
 Cloud Run documents that rapid traffic spikes or maintenance can temporarily
@@ -102,14 +102,16 @@ overshoot it. The three operator connections provide two simultaneous
 diagnostic sessions and one recovery session. Autovacuum uses PostgreSQL worker
 slots rather than these client connections. Deployment reads the actual
 `max_connections` value and active reserved usage; it stops before any `gcloud`
-call unless at least 36 connections are measured usable. Live maximum-instance
+call unless at least 38 connections are measured usable. Live maximum-instance
 overshoot and pool saturation remain acceptance gates.
 
 Every runtime pool uses `MinConns=0`, its checked `DATABASE_POOL_MAX`, a 1500 ms
 acquisition/connect timeout, a five-minute idle limit, and bounded connection
 lifetime jitter. The migration job uses one task, pool max 1, a 5000 ms timeout,
 and no automatic retry. Realtime's dedicated `LISTEN` connection is outside its
-pool and is counted once for every allowed realtime instance.
+pool and is counted once for every allowed realtime instance. The worker's
+dedicated `LISTEN` connection, which wakes it when work is enqueued, is counted
+the same way for every worker revision.
 
 Listener generations are part of the runtime contract: loss or recovery of the
 PostgreSQL listener closes every stream from the old generation. Browsers then
@@ -150,7 +152,7 @@ Production runtime rendering and its fail-closed capacity check:
 
 ```sh
 ACUITY_DEPLOYMENT_PROFILE=production \
-USABLE_DATABASE_CONNECTIONS=36 \
+USABLE_DATABASE_CONNECTIONS=38 \
 MESSAGING_ATTACHMENT_BUCKET_LOCATION=us-east1 \
   ./deploy/cloud-run-commands.example.sh
 ```
