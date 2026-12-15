@@ -801,10 +801,14 @@ func (server *Server) GetCallingState(w http.ResponseWriter, r *http.Request) {
 	)
 	ctx, cancel := server.requestContext(r)
 	defer cancel()
+	validator := r.Header.Get("X-Calling-State-ETag")
+	if validator == "" {
+		validator = r.Header.Get("If-None-Match")
+	}
 	state, notModified, err := server.calling.ReadCallingStateConditionally(
 		ctx,
 		identity,
-		r.Header.Get("If-None-Match"),
+		validator,
 	)
 	if err != nil {
 		server.writeDomainError(w, r, err)
@@ -2316,7 +2320,7 @@ func (server *Server) withRequestMetadata(next http.Handler) http.Handler {
 		if origin := r.Header.Get("Origin"); slices.Contains(server.config.AllowedOrigins, origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-None-Match, X-Calling-Change, X-Correlation-ID")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-None-Match, X-Calling-Change, X-Calling-State-ETag, X-Correlation-ID")
 			w.Header().Set("Access-Control-Expose-Headers", "ETag")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 			if r.Method == http.MethodOptions {
