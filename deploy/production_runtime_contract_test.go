@@ -174,6 +174,7 @@ func TestProductionRuntimeContractIsLeanAuditableAndKeepsCallingWarm(t *testing.
 			MinimumInstances:               1,
 			MaximumInstances:               1,
 			PoolMaximum:                    2,
+			DedicatedConnections:           1,
 			AcquisitionTimeoutMilliseconds: 1500,
 		},
 	}
@@ -212,9 +213,9 @@ func TestProductionRuntimeContractIsLeanAuditableAndKeepsCallingWarm(t *testing.
 			serviceConnections,
 		)
 	}
-	if workerPoolConnectionsPerRevision != 2 {
+	if workerPoolConnectionsPerRevision != 3 {
 		t.Errorf(
-			"worker-pool connection demand per revision = %d, want 2",
+			"worker-pool connection demand per revision = %d, want 3",
 			workerPoolConnectionsPerRevision,
 		)
 	}
@@ -259,8 +260,8 @@ func TestProductionRuntimeContractIsLeanAuditableAndKeepsCallingWarm(t *testing.
 		contract.Migration.Tasks*contract.Migration.PoolMaximum +
 		oneExtraServiceInstanceConnections +
 		contract.OperatorHeadroom
-	if calculated != 36 {
-		t.Errorf("calculated production connection reservation = %d, want 36", calculated)
+	if calculated != 38 {
+		t.Errorf("calculated production connection reservation = %d, want 38", calculated)
 	}
 	if contract.RequiredDatabaseConnections != calculated {
 		t.Errorf(
@@ -404,8 +405,8 @@ func TestProductionCloudRunCommandsFailClosed(t *testing.T) {
 		{
 			name:    "connections",
 			key:     "USABLE_DATABASE_CONNECTIONS",
-			value:   "35",
-			message: "production requires at least 36 usable database connections",
+			value:   "37",
+			message: "production requires at least 38 usable database connections",
 		},
 		{
 			name:    "messaging attachment bucket",
@@ -653,7 +654,7 @@ func productionRuntimeEnvironment() []string {
 		"MESSAGING_ATTACHMENT_BUCKET_LOCATION=us-east1",
 		"MESSAGING_ATTACHMENT_DIRECTORY=/mnt/acuity-messaging",
 		"ACUITY_DEPLOYMENT_PROFILE=production",
-		"USABLE_DATABASE_CONNECTIONS=36",
+		"USABLE_DATABASE_CONNECTIONS=38",
 	}
 }
 

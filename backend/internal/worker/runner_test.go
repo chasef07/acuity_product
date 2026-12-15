@@ -616,7 +616,7 @@ func TestMaintenanceExpiresTextReviewsOncePerTickAndLogsTheCountClosed(t *testin
 	tasks := &countingTaskWork{closed: 3}
 	runner := newMaintenanceRunner(t, tasks)
 
-	if failed := runner.runMaintenance(context.Background()); failed {
+	if _, failed := runner.runMaintenance(context.Background()); failed {
 		t.Fatal("maintenance tick reported a failure")
 	}
 	if sweeps := tasks.sweeps.Load(); sweeps != 1 {
@@ -628,7 +628,7 @@ func TestMaintenanceExpiresTextReviewsOncePerTickAndLogsTheCountClosed(t *testin
 
 	log.Reset()
 	tasks.closed = 0
-	if failed := runner.runMaintenance(context.Background()); failed {
+	if _, failed := runner.runMaintenance(context.Background()); failed {
 		t.Fatal("maintenance tick reported a failure")
 	}
 	if sweeps := tasks.sweeps.Load(); sweeps != 2 {
@@ -644,7 +644,7 @@ func TestMaintenanceReportsAFailedTextReviewSweep(t *testing.T) {
 	tasks := &countingTaskWork{closed: 2, err: errors.New("synthetic expiry failure")}
 	runner := newMaintenanceRunner(t, tasks)
 
-	if failed := runner.runMaintenance(context.Background()); !failed {
+	if _, failed := runner.runMaintenance(context.Background()); !failed {
 		t.Fatal("maintenance tick hid a failed text review sweep")
 	}
 	if !strings.Contains(log.String(), "msg=text_review_expiry_failed") ||

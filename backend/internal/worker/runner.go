@@ -63,6 +63,8 @@ type Config struct {
 	IdleBackoffMax                time.Duration
 	ErrorBackoffMin               time.Duration
 	ErrorBackoffMax               time.Duration
+	QuietAfter                    time.Duration
+	QuietInterval                 time.Duration
 }
 
 type Runner struct {
@@ -75,6 +77,14 @@ type Runner struct {
 	jitter       func(time.Duration) time.Duration
 	wait         func(context.Context, time.Duration) bool
 	commandReady chan struct{}
+	activity     activity
+}
+
+type activity struct {
+	mu        sync.Mutex
+	listening bool
+	last      time.Time
+	wake      chan struct{}
 }
 
 func New(
@@ -130,6 +140,11 @@ func New(
 		config.ErrorBackoffMax < config.ErrorBackoffMin {
 		return nil, fmt.Errorf("valid worker backoff bounds are required")
 	}
+	if (config.QuietAfter == 0) != (config.QuietInterval == 0) ||
+		config.QuietAfter < 0 ||
+		(config.QuietInterval != 0 && config.QuietInterval < config.IdleBackoffMax) {
+		return nil, fmt.Errorf("quiet polling needs a positive quiet period and an interval no shorter than the idle backoff")
+	}
 	if config.MetricInterval < 0 || config.MetricTimeout < 0 {
 		return nil, fmt.Errorf("positive worker metric limits are required")
 	}
@@ -145,6 +160,79 @@ func New(
 		commandReady: make(chan struct{}, 1),
 	}
 	return runner, nil
+}
+
+func (runner *Runner) Wake() {
+	runner.markActive("enqueue")
+}
+
+func (runner *Runner) SetWakeListening(listening bool) {
+	runner.recordActivity("wake_listener", &listening)
+}
+
+func (runner *Runner) markActive(cause string) {
+	runner.recordActivity(cause, nil)
+}
+
+func (runner *Runner) recordActivity(cause string, listening *bool) {
+	state := &runner.activity
+	state.mu.Lock()
+	now := time.Now()
+	wasQuiet := runner.quietAt(now)
+	if listening != nil {
+		state.listening = *listening
+	}
+	state.last = now
+	if wasQuiet && state.wake != nil {
+		close(state.wake)
+		state.wake = nil
+	}
+	state.mu.Unlock()
+	if wasQuiet {
+		slog.Info("worker_left_quiet", "cause", cause)
+	}
+}
+
+func (runner *Runner) quietAt(now time.Time) bool {
+	return runner.config.QuietInterval > 0 &&
+		runner.activity.listening &&
+		now.Sub(runner.activity.last) >= runner.config.QuietAfter
+}
+
+func (runner *Runner) quiet() bool {
+	runner.activity.mu.Lock()
+	defer runner.activity.mu.Unlock()
+	return runner.quietAt(time.Now())
+}
+
+func (runner *Runner) wakeSignal() <-chan struct{} {
+	state := &runner.activity
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.wake == nil {
+		state.wake = make(chan struct{})
+	}
+	return state.wake
+}
+
+func (runner *Runner) waitForNextPoll(
+	ctx context.Context,
+	delay time.Duration,
+	wake <-chan struct{},
+) bool {
+	if wake == nil || !runner.quiet() {
+		return runner.wait(ctx, delay)
+	}
+	timer := time.NewTimer(max(delay, runner.config.QuietInterval))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-wake:
+		return true
+	case <-timer.C:
+		return true
+	}
 }
 
 func (runner *Runner) Run(ctx context.Context) error {
@@ -277,6 +365,7 @@ func (runner *Runner) coordinateProviderCommands(
 		runner.config.ErrorBackoffMax,
 	)
 	for ctx.Err() == nil {
+		wake := runner.wakeSignal()
 		failed := false
 		claimedCount := 0
 		for range runner.config.ProviderCommandBatchSize {
@@ -329,23 +418,39 @@ func (runner *Runner) coordinateProviderCommands(
 		if failed {
 			delay = backoff.fail(runner.jitter)
 		}
-		waitForNext := runner.wait
-		if !failed && delay > 0 && runner.commandReady != nil {
-			waitForNext = runner.waitForProviderCommandHint
+		if claimedCount > 0 {
+			runner.markActive("work_found")
 		}
-		if !waitForNext(ctx, delay) {
+		if !failed && delay > 0 && runner.commandReady != nil {
+			if !runner.waitForProviderCommandHint(ctx, delay, wake) {
+				return
+			}
+			continue
+		}
+		if !runner.wait(ctx, delay) {
 			return
 		}
 	}
 }
 
-func (runner *Runner) waitForProviderCommandHint(ctx context.Context, delay time.Duration) bool {
+func (runner *Runner) waitForProviderCommandHint(
+	ctx context.Context,
+	delay time.Duration,
+	wake <-chan struct{},
+) bool {
+	if runner.quiet() {
+		delay = max(delay, runner.config.QuietInterval)
+	} else {
+		wake = nil
+	}
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return false
 	case <-runner.commandReady:
+		return true
+	case <-wake:
 		return true
 	case <-timer.C:
 		return true
@@ -437,6 +542,7 @@ func (runner *Runner) runQueueLaneWithLimits(
 	}
 	idleBackoff := newFailureBackoff(runner.config.WorkInterval, idleMaximum)
 	for ctx.Err() == nil {
+		wake := runner.wakeSignal()
 		failed := false
 		processedCount := 0
 		for range batchSize {
@@ -456,10 +562,14 @@ func (runner *Runner) runQueueLaneWithLimits(
 			}
 			processedCount++
 		}
+		if processedCount > 0 {
+			runner.markActive("work_found")
+		}
 		delay := runner.config.WorkInterval
 		if failed {
 			idleBackoff.reset()
 			delay = backoff.fail(runner.jitter)
+			wake = nil
 		} else if processedCount > 0 {
 			idleBackoff.reset()
 			if continueAfterFullBatch && processedCount == batchSize {
@@ -468,7 +578,7 @@ func (runner *Runner) runQueueLaneWithLimits(
 		} else {
 			delay = idleBackoff.step()
 		}
-		if !runner.wait(ctx, delay) {
+		if !runner.waitForNextPoll(ctx, delay, wake) {
 			return
 		}
 	}
@@ -483,7 +593,7 @@ func (runner *Runner) runMaintenanceLane(ctx context.Context) {
 		runner.config.ErrorBackoffMin,
 		runner.config.ErrorBackoffMax,
 	)
-	delay := runner.runMaintenanceAndDelay(ctx, backoff)
+	delay, wake := runner.runMaintenanceAndDelay(ctx, backoff)
 	if ctx.Err() != nil {
 		return
 	}
@@ -502,54 +612,71 @@ func (runner *Runner) runMaintenanceLane(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-workTimer.C:
-			delay = runner.runMaintenanceAndDelay(ctx, backoff)
-			if ctx.Err() != nil {
-				return
-			}
-			workTimer.Reset(delay)
+		case <-wake:
 		case <-credentialTicker.C:
 			runner.reconcileCredentials(ctx)
+			continue
 		case <-healthTicker.C:
 			runner.checkDependency(ctx)
+			continue
 		case <-metricTicker.C:
 			runner.reportReceiptQueue(ctx)
+			continue
 		}
+		delay, wake = runner.runMaintenanceAndDelay(ctx, backoff)
+		if ctx.Err() != nil {
+			return
+		}
+		workTimer.Reset(delay)
 	}
 }
 
 func (runner *Runner) runMaintenanceAndDelay(
 	ctx context.Context,
 	backoff *failureBackoff,
-) time.Duration {
-	if runner.runMaintenance(ctx) {
-		return backoff.fail(runner.jitter)
+) (time.Duration, <-chan struct{}) {
+	wake := runner.wakeSignal()
+	progressed, failed := runner.runMaintenance(ctx)
+	if progressed {
+		runner.markActive("work_found")
+	}
+	if failed {
+		return backoff.fail(runner.jitter), nil
 	}
 	backoff.reset()
-	return runner.config.WorkInterval
+	if runner.quiet() {
+		return runner.config.QuietInterval, wake
+	}
+	return runner.config.WorkInterval, nil
 }
 
-func (runner *Runner) runMaintenance(ctx context.Context) bool {
-	failed := false
-	if _, err := runBoolWork(ctx, runner.config.WorkTimeout, runner.work.MaintainOutgoingCallLegs); err != nil {
+func (runner *Runner) runMaintenance(ctx context.Context) (progressed, failed bool) {
+	maintained, err := runBoolWork(ctx, runner.config.WorkTimeout, runner.work.MaintainOutgoingCallLegs)
+	if err != nil {
 		warn(ctx, "outgoing_call_leg_maintenance_failed", err)
 		failed = true
 	}
+	progressed = maintained
 	if ctx.Err() != nil {
-		return failed
+		return progressed, failed
 	}
-	if _, err := runCountWork(ctx, runner.config.WorkTimeout, runner.work.ExpireDispositions); err != nil {
+	dispositions, err := runCountWork(ctx, runner.config.WorkTimeout, runner.work.ExpireDispositions)
+	if err != nil {
 		warn(ctx, "calling_disposition_expiry_failed", err)
 		failed = true
 	}
+	progressed = progressed || dispositions > 0
 	if ctx.Err() != nil {
-		return failed
+		return progressed, failed
 	}
-	if _, err := runCountWork(ctx, runner.config.WorkTimeout, runner.work.ExpireStaffTransfers); err != nil {
+	transfers, err := runCountWork(ctx, runner.config.WorkTimeout, runner.work.ExpireStaffTransfers)
+	if err != nil {
 		warn(ctx, "calling_staff_transfer_expiry_failed", err)
 		failed = true
 	}
+	progressed = progressed || transfers > 0
 	if ctx.Err() != nil {
-		return failed
+		return progressed, failed
 	}
 	expired, err := runCountWork(ctx, runner.config.WorkTimeout, runner.tasks.ExpireTextReviews)
 	if err != nil {
@@ -559,7 +686,7 @@ func (runner *Runner) runMaintenance(ctx context.Context) bool {
 	if expired > 0 {
 		slog.Info("text_reviews_expired", "count", expired)
 	}
-	return failed
+	return progressed || expired > 0, failed
 }
 
 func (runner *Runner) reconcileBackgroundWork(ctx context.Context) (bool, error) {
