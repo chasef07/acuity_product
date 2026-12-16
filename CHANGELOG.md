@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.11.2](https://github.com/chasef07/acuity_product/compare/v3.11.1...v3.11.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** pin semver 6.3.2 and 7.8.6 for GHSA-rfgr-cjwv-66j6 ([#678](https://github.com/chasef07/acuity_product/issues/678)) ([d8e54ef](https://github.com/chasef07/acuity_product/commit/d8e54efa1220259e3cddd16cbc9e5b3370886835))
+
 ## [3.11.1](https://github.com/chasef07/acuity_product/compare/v3.11.0...v3.11.1) (2026-12-15)
 
 
