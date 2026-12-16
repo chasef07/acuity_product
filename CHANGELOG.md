@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.11.3](https://github.com/chasef07/acuity_product/compare/v3.11.2...v3.11.3) (2026-12-16)
+
+
+### Performance Improvements
+
+* **calling:** send the softphone state validator without losing the cached preflight ([#676](https://github.com/chasef07/acuity_product/issues/676)) ([c852e1c](https://github.com/chasef07/acuity_product/commit/c852e1c9d120884242a2df057ffb824f1e1fd4fe))
+
 ## [3.11.2](https://github.com/chasef07/acuity_product/compare/v3.11.1...v3.11.2) (2026-12-16)
 
 
