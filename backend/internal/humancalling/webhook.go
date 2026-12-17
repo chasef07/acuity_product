@@ -22,7 +22,6 @@ type ReceiptState string
 
 const (
 	ReceiptPending     ReceiptState = "PENDING"
-	ReceiptProcessing  ReceiptState = "PROCESSING"
 	ReceiptApplied     ReceiptState = "APPLIED"
 	ReceiptIgnored     ReceiptState = "IGNORED"
 	ReceiptUnknown     ReceiptState = "UNKNOWN"

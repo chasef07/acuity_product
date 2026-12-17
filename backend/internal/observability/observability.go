@@ -17,7 +17,6 @@ const (
 	RuntimeProviderIngress RuntimeRole = "provider-ingress"
 	RuntimeRealtime        RuntimeRole = "realtime"
 	RuntimeWorker          RuntimeRole = "worker"
-	RuntimeMigrate         RuntimeRole = "migrate"
 )
 
 type WebhookOutcome string
@@ -126,7 +125,6 @@ const (
 	SSEWriteFailed        SSECloseReason = "write_failed"
 	SSERevalidationFailed SSECloseReason = "revalidation_failed"
 	SSEListenerChanged    SSECloseReason = "listener_changed"
-	SSEShutdown           SSECloseReason = "shutdown"
 )
 
 type StaffAnswerOutcome string

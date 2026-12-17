@@ -118,7 +118,6 @@
 }
 
 [data-slot="sidebar"] {
-  --sidebar-icon-color: var(--sidebar-muted-foreground);
   --muted-foreground: var(--sidebar-muted-foreground);
   --border: var(--sidebar-border);
 }
