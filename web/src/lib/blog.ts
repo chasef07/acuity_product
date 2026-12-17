@@ -39,19 +39,6 @@ const chase: BlogAuthor = {
 
 export const blogPosts: BlogPost[] = [
   {
-    slug: "abita-eye-group",
-    title: "How Abita Eye Group went from a two-person call center to 11 patients on the phone at once",
-    dek: "Acuity Health built an AI agent with Abita Eye Group that answered 16,328 patient calls and booked 1,472 appointments in AdvancedMD in under three months for a six-location Florida eye practice.",
-    description:
-      "Abita Eye Group case study: an AI voice agent built with Acuity Health answered 16,328 patient calls, booked 1,472 appointments in AdvancedMD, and handled up to 11 callers at once across six Florida locations.",
-    date: "2026-10-29",
-    readingTime: "5 min read",
-    category: "Customer stories",
-    author: chase,
-    cover: { label: "Abita Eye Group", tone: "ember", shape: "a", art: "bars" },
-    load: () => import("@/content/blog/abita-eye-group.mdx"),
-  },
-  {
     slug: "name-the-slot",
     title: "Only Let the Model Handle What a Person Can Check",
     dek: "Our booking tool used to ask the model for six values. Today the slot is one argument: SEP15-0900-REYES. What that taught us about reliable tool calls.",

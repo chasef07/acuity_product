@@ -34,6 +34,12 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        // Temporary: customer story on hold until the customer approves being named in writing.
+        source: "/blog/abita-eye-group",
+        destination: "/blog",
+        permanent: false,
+      },
+      {
         source: "/method",
         destination: "/platform/strategy",
         permanent: true,
