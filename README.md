@@ -232,8 +232,8 @@ It resets the E2E schemas, applies migrations and
 [synthetic provisioning](config/development-provisioning.json), starts the
 frontend and backend roles, runs Chromium tests, and stops the processes when
 finished. Ports `13000`, `18080`, `18081`, `18082`, and `19000` must be free.
-On Linux, browser system dependencies may also be needed; CI installs Chromium
-with `--with-deps`.
+On Linux, browser system dependencies may also be needed
+(`playwright install --with-deps chromium`); CI's runner image already has them.
 
 The harness uses test sessions and a local Telnyx fixture. It does not require
 live Google or Telnyx credentials, and it does not prove real sign-in, carrier
@@ -362,11 +362,15 @@ With `TEST_DATABASE_URL` set to the disposable `_test` database:
 go test ./backend/... ./deploy -count=1
 ```
 
-Each package resets its own database, named after the package, on the
+Each package has its own database, named after the package, on the
 `TEST_DATABASE_URL` server, so packages run in parallel. Tests within a package
-stay serial. Without `TEST_DATABASE_URL`, integration tests may skip; a green
+stay serial. The first test after a migration or grant changes builds a migrated
+template database (`*_template_<digest>_test`); every test then starts from a
+fresh copy of it. Without `TEST_DATABASE_URL`, integration tests may skip; a green
 exit is not proof that database behavior passed. CI runs this same command for
-pull requests, main, and exact-release verification.
+pull requests, main, and exact-release verification. Release pull requests only
+change version files, so CI skips them and checks the merged commit on main
+before anything ships.
 
 Integration tests open the database with `testdb.Open`, which creates the
 runtime roles and applies `database-grants.sql`. Seed with SQL and provisioning
