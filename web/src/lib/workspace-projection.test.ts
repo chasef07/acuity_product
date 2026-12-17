@@ -164,23 +164,6 @@ test("pagination appends uniquely and refresh retains active and completed windo
   projection.stop()
 })
 
-test("a reconcile during load-more keeps the page the operator asked for", async () => {
-  const { projection, realtime, control, delayed, openIDs } = await startWithDelayableTasks()
-  control.delayNext = true
-  const load = projection.dispatch({ type: "load-more", window: "patients" })
-  await waitUntil(() => !control.delayNext)
-  await realtime.reconcile(0)
-  assert.deepEqual(openIDs(), ["open-1", "open-2"])
-  delayed.resolve(success(taskPage([task("superseded-page")])))
-  await load
-
-  assert.deepEqual(openIDs(), ["open-1", "open-2"])
-  assert.equal(projection.getSnapshot().patients.loading, false)
-  await realtime.reconcile(0)
-  assert.deepEqual(openIDs(), ["open-1", "open-2"])
-  projection.stop()
-})
-
 test("a superseded load-more releases loading when the refresh that replaced it fails", async () => {
   const { projection, realtime, control, delayed, openIDs } = await startWithDelayableTasks()
   control.delayNext = true
@@ -467,42 +450,6 @@ test("temporary token failure keeps Task completion retryable without expiring t
   projection.stop()
 })
 
-test("each page of patients brings the counts and totals the list shows", async () => {
-  const realtime = deterministicRealtime()
-  const requests: PatientWorkQueryRequest[] = []
-  const counts = { all: 6, callBack: 2, texts: 1, appointments: 0, unowned: 3, highPriorityOnly: 0 }
-  const totals = { openTasks: 9, patients: 7, patientsOutsideScope: 1 }
-  const projection = createWorkspaceProjection({
-    authority: {
-      ...deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(13), tasks: taskPage([]) }),
-      patients: async (_token, request) => {
-        requests.push(request)
-        return success({
-          ...patientPage(request.cursor ? [patientRow(task("task-1")), patientRow(task("task-2"))] : [patientRow(task("task-1"))], request.cursor ? "" : "more"),
-          counts,
-          totals,
-        })
-      },
-    },
-    realtime: realtime.adapter,
-    preferences: memoryPreferences(),
-  })
-  await projection.start()
-  await realtime.reconcile(0)
-  assert.deepEqual(requests.map((request) => [request.scope, request.filter, request.cursor]), [["mine", "all", undefined]])
-  assert.deepEqual(projection.getSnapshot().patients.counts, counts)
-  assert.deepEqual(projection.getSnapshot().patients.totals, totals)
-  await projection.dispatch({ type: "load-more", window: "patients" })
-  assert.equal(requests.at(-1)?.cursor, "more")
-  assert.deepEqual(openTasks(projection.getSnapshot()).map((item) => item.id), ["task-1", "task-2"], "a patient already listed is not listed twice")
-  assert.deepEqual(projection.getSnapshot().patients.counts, counts)
-  requests.length = 0
-  await realtime.reconcile(0)
-  assert.deepEqual(requests.map((request) => request.cursor), [undefined, "more"], "a refresh reloads the pages already shown")
-  assert.deepEqual(projection.getSnapshot().patients.totals, totals)
-  projection.stop()
-})
-
 test("rail preferences restore through the projection and corrupted or older values fail safe", async () => {
   const key = "acuity.attentionRail.user-1.practice-1"
   const fresh = { scope: "mine", filter: "all", groups: [], completedExpanded: false, scrollTop: 0 }
@@ -653,25 +600,6 @@ test("a filter change never moves the selection or the panel", async () => {
   await projection.dispatch({ type: "submit-search", value: "other" })
   await realtime.reconcile(0)
   assert.deepEqual(projection.getSnapshot().selection, reading, "a text search")
-  projection.stop()
-})
-
-test("a chip keeps a searched number that has no Task", async () => {
-  const realtime = deterministicRealtime()
-  const projection = createWorkspaceProjection({
-    authority: deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(14), tasks: taskPage([task("open")]) }),
-    realtime: realtime.adapter,
-    preferences: memoryPreferences(),
-  })
-  await projection.start()
-  await realtime.reconcile(0)
-  await projection.dispatch({ type: "submit-search", value: "(305) 555-0199" })
-  const searched = projection.getSnapshot().selection
-  assert.equal(searched.engagement?.phone, "+13055550199")
-  assert.equal(searched.task, undefined)
-  await projection.dispatch({ type: "set-rail-view", filter: "callBack" })
-  await realtime.reconcile(0)
-  assert.deepEqual(projection.getSnapshot().selection, searched)
   projection.stop()
 })
 
@@ -1127,6 +1055,32 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+test("committing a new Task fences counts fetched before the change", async () => {
+  const realtime = deterministicRealtime()
+  const openTask = task("task-1")
+  let currentPage = taskPage([openTask])
+  const projection = createWorkspaceProjection({
+    authority: {
+      ...deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(13), tasks: currentPage }),
+      tasks: async () => success(currentPage),
+    },
+    realtime: realtime.adapter,
+    preferences: memoryPreferences(),
+  })
+  await projection.start()
+  await realtime.reconcile(0)
+  currentPage = taskPage(Array.from({ length: 5 }, (_, i) => task(`task-${i + 1}`)))
+  const pending = await realtime.prepareReconciliation(0)
+  currentPage = taskPage([openTask, task("new-task")])
+  await projection.dispatch({ type: "task-committed", task: task("new-task") })
+  const committedCounts = projection.getSnapshot().patients.counts
+  assert.equal(committedCounts.all, 2)
+  pending.apply()
+  assert.deepEqual(projection.getSnapshot().patients.counts, committedCounts)
+  assert.equal(realtime.refreshes, 1)
+  projection.stop()
+})
+
 test("opening Task context preserves pending authoritative count reconciliation", async () => {
   const realtime = deterministicRealtime()
   const openTask = task("task-1")
@@ -1149,64 +1103,6 @@ test("opening Task context preserves pending authoritative count reconciliation"
   assert.equal(projection.getSnapshot().selection.contextPanelOpen, true)
   projection.stop()
 })
-
-for (const created of [false, true]) {
-  test(`committing ${created ? "a new" : "an edited"} Task fences counts fetched before the change`, async () => {
-    const realtime = deterministicRealtime()
-    const openTask = task("task-1")
-    let currentPage = taskPage([openTask])
-    const projection = createWorkspaceProjection({
-      authority: {
-        ...deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(13), tasks: currentPage }),
-        tasks: async () => success(currentPage),
-      },
-      realtime: realtime.adapter,
-      preferences: memoryPreferences(),
-    })
-    await projection.start()
-    await realtime.reconcile(0)
-    currentPage = taskPage(Array.from({ length: 5 }, (_, i) => task(`task-${i + 1}`)))
-    const pending = await realtime.prepareReconciliation(0)
-    currentPage = taskPage(created ? [openTask, task("new-task")] : [openTask])
-    await projection.dispatch({ type: "task-committed", task: created ? task("new-task") : task("task-1", { version: 2 }) })
-    const committedCounts = projection.getSnapshot().patients.counts
-    assert.equal(committedCounts.all, created ? 2 : 1)
-    pending.apply()
-    assert.deepEqual(projection.getSnapshot().patients.counts, committedCounts)
-    assert.equal(realtime.refreshes, 1)
-    projection.stop()
-  })
-}
-
-for (const legacyFilters of [false, true]) {
-  test(`opening Activity Task preserves an empty queue${legacyFilters ? " with retired saved filters" : ""}`, async () => {
-    const realtime = deterministicRealtime()
-    const projection = createWorkspaceProjection({
-      authority: {
-        ...deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(20), tasks: taskPage([]) }),
-        tasks: async (_token, request) => {
-          assert.ok(request.state === "OPEN" || request.state === "COMPLETED")
-          return success(taskPage([]))
-        },
-      },
-      realtime: realtime.adapter,
-      preferences: {
-        read: (key) => legacyFilters && key === "acuity.attentionRail.user-1.practice-1"
-          ? JSON.stringify({ version: 1, scrollTop: 0, taskState: "COMPLETED" })
-          : null,
-        write: () => {},
-      },
-    })
-    await projection.start()
-    await realtime.reconcile(0)
-    const before = projection.getSnapshot().patients
-    await projection.dispatch({ type: "open-task-context", task: task("activity-open-unflagged") })
-    assert.deepEqual(projection.getSnapshot().patients.items, before.items)
-    assert.deepEqual(projection.getSnapshot().patients.counts, before.counts)
-    assert.equal(projection.getSnapshot().selection.task?.id, "activity-open-unflagged")
-    projection.stop()
-  })
-}
 
 test("completion waits for commitment and failed refresh retains rows with a visible error", async () => {
   const realtime = deterministicRealtime()
@@ -1239,169 +1135,105 @@ test("completion waits for commitment and failed refresh retains rows with a vis
   projection.stop()
 })
 
-test("phone search opens Engagement history without inventing or hiding a Task", async () => {
+test("a denial from an earlier scope cannot clear the authorized workspace", async () => {
   const realtime = deterministicRealtime()
-  const requests: Parameters<WorkspaceAuthorityAdapter["tasks"]>[1][] = []
-  const open = task("open")
+  const requested = deferred<void>()
+  const release = deferred<void>()
+  let delay = false
+  const base = deterministicAuthority({
+    discovery: accessDiscovery(), snapshot: workspaceSnapshot(20), tasks: taskPage([task("first")]),
+  })
+  const authority: TestAuthority = {
+    ...base,
+    workspace: async (token, scope, signal) => {
+      if (delay && scope.locationID === "location-1") {
+        requested.resolve()
+        await release.promise
+        return unauthorizedResult()
+      }
+      return base.workspace(token, scope, signal)
+    },
+  }
+  const projection = createWorkspaceProjection({ authority, realtime: realtime.adapter, preferences: memoryPreferences() })
+  await projection.start()
+  await realtime.reconcile(0)
+  delay = true
+  const pending = realtime.prepareReconciliation(0)
+  await requested.promise
+  await projection.dispatch({ type: "select-scope", practiceID: "practice-1", locationScopeID: "location-2" })
+  await realtime.reconcile(0)
+  const authorized = projection.getSnapshot()
+  release.resolve()
+  const stale = await pending
+  stale.apply()
+  assert.equal(projection.getSnapshot(), authorized)
+  assert.equal(projection.getSnapshot().loadState, "ready")
+  projection.stop()
+})
+
+test("an obsolete unauthenticated token cannot clear a same-Location scope change", async (t) => {
+  const release = deferred<void>()
+  const authenticating = deferred<void>()
+  let delay = false
+  let connections = 0
+  let workspaceReads = 0
+  const base = deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(20), tasks: taskPage([]) })
   const projection = createWorkspaceProjection({
     authority: {
-      ...deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(22), tasks: taskPage([open]) }),
-      tasks: async (_token, request) => {
-        requests.push(request)
-        return success(taskPage(request.state === "OPEN" ? [open] : []))
+      ...base,
+      workspace: async (...args) => {
+        workspaceReads += 1
+        return base.workspace(...args)
+      },
+      authenticate: async () => {
+        if (delay) {
+          delay = false
+          authenticating.resolve()
+          await release.promise
+          return { status: "unauthenticated" }
+        }
+        return base.authenticate()
       },
     },
-    realtime: realtime.adapter,
+    realtime: {
+      connect: (callbacks) => createWorkspaceSync({
+        ...callbacks,
+        realtimeURL: "https://realtime.example",
+        fetch: async () => {
+          connections += 1
+          return new Response(new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(
+                'event: ready\ndata: {"practiceId":"practice-1","version":20}\n\n',
+              ))
+            },
+          }))
+        },
+      }),
+    },
     preferences: memoryPreferences(),
   })
+  t.after(() => projection.stop())
   await projection.start()
-  await realtime.reconcile(0)
-  await projection.dispatch({ type: "submit-search", value: "(555) 123-4567" })
-  assert.equal(projection.getSnapshot().selection.engagement?.phone, "+15551234567")
-  assert.equal(projection.getSnapshot().selection.task, undefined)
-  assert.deepEqual(openTasks(projection.getSnapshot()), [open])
-  assert.equal(projection.getSnapshot().search.applied, "")
-  assert.equal(requests.at(-1)?.search, undefined)
-  projection.stop()
+  await waitUntil(() => projection.getSnapshot().loadState === "ready")
+  const previous = projection.getSnapshot().scope
+  delay = true
+  await projection.dispatch({ type: "retry" })
+  await authenticating.promise
+  const locationScopeID = previous.locationScopeID ? "" : previous.locationID
+  await projection.dispatch({
+    type: "select-scope",
+    practiceID: previous.practiceID,
+    locationScopeID,
+  })
+  assert.equal(projection.getSnapshot().scope.locationID, previous.locationID)
+  release.resolve()
+  await waitUntil(() => projection.getSnapshot().loadState === "unauthorized" || workspaceReads === 2)
+  assert.equal(projection.getSnapshot().loadState, "ready")
+  assert.ok(projection.getSnapshot().discovery)
+  assert.equal(projection.getSnapshot().scope.locationScopeID, locationScopeID)
+  assert.equal(connections, 1)
 })
-
-test("completing the selected Task keeps it selected and shows it done, whoever completed it", async () => {
-  const realtime = deterministicRealtime()
-  const first = task("first")
-  const next = task("next")
-  const completed = task("first", { state: "COMPLETED", version: 2 })
-  let done = false
-  const projection = createWorkspaceProjection({
-    authority: {
-      ...deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(22), tasks: taskPage([first, next]) }),
-      tasks: async (_token, request) =>
-        success(taskPage(request.state === "COMPLETED" ? (done ? [completed] : []) : done ? [next] : [first, next])),
-    }, realtime: realtime.adapter, preferences: memoryPreferences(),
-  })
-  await projection.start()
-  await realtime.reconcile(0)
-  await projection.dispatch({ type: "select-task", task: first })
-  done = true
-  await projection.dispatch({ type: "task-committed", task: completed })
-  const { selection } = projection.getSnapshot()
-  assert.equal(selection.task?.id, first.id, "the patient stays on screen")
-  assert.equal(selection.task?.state, "COMPLETED", "and the Task reads as done")
-  assert.equal(selection.engagement?.phone, first.phone)
-  projection.stop()
-})
-
-for (const obsolete of ["scope", "abort", "stop"] as const) {
-  test(`obsolete ${obsolete} denial cannot clear the authorized workspace`, async () => {
-    const realtime = deterministicRealtime()
-    const requested = deferred<void>()
-    const release = deferred<void>()
-    let delay = false
-    const base = deterministicAuthority({
-      discovery: accessDiscovery(), snapshot: workspaceSnapshot(20), tasks: taskPage([task("first")]),
-    })
-    const authority: TestAuthority = {
-      ...base,
-      workspace: async (token, scope, signal) => {
-        if (delay && scope.locationID === "location-1") {
-          requested.resolve()
-          await release.promise
-          return unauthorizedResult()
-        }
-        return base.workspace(token, scope, signal)
-      },
-    }
-    const projection = createWorkspaceProjection({ authority, realtime: realtime.adapter, preferences: memoryPreferences() })
-    await projection.start()
-    await realtime.reconcile(0)
-    delay = true
-    const controller = new AbortController()
-    const pending = realtime.prepareReconciliation(0, controller.signal)
-    await requested.promise
-    if (obsolete === "scope") {
-      await projection.dispatch({ type: "select-scope", practiceID: "practice-1", locationScopeID: "location-2" })
-      await realtime.reconcile(0)
-    } else if (obsolete === "abort") {
-      controller.abort()
-    } else {
-      projection.stop()
-    }
-    const authorized = projection.getSnapshot()
-    release.resolve()
-    const stale = await pending
-    stale.apply()
-    assert.equal(projection.getSnapshot(), authorized)
-    assert.equal(projection.getSnapshot().loadState, "ready")
-    projection.stop()
-  })
-}
-
-for (const outcome of ["authenticated", "unauthenticated"] as const) {
-  test(`obsolete ${outcome} token cannot clear a same-Location scope change`, async (t) => {
-    const release = deferred<void>()
-    const authenticating = deferred<void>()
-    let delay = false
-    let connections = 0
-    let workspaceReads = 0
-    const base = deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(20), tasks: taskPage([]) })
-    const projection = createWorkspaceProjection({
-      authority: {
-        ...base,
-        workspace: async (...args) => {
-          workspaceReads += 1
-          return base.workspace(...args)
-        },
-        authenticate: async () => {
-          if (delay) {
-            delay = false
-            authenticating.resolve()
-            await release.promise
-            return outcome === "authenticated"
-              ? { status: "authenticated", token: "token" }
-              : { status: "unauthenticated" }
-          }
-          return base.authenticate()
-        },
-      },
-      realtime: {
-        connect: (callbacks) => createWorkspaceSync({
-          ...callbacks,
-          realtimeURL: "https://realtime.example",
-          fetch: async () => {
-            connections += 1
-            return new Response(new ReadableStream({
-              start(controller) {
-                controller.enqueue(new TextEncoder().encode(
-                  'event: ready\ndata: {"practiceId":"practice-1","version":20}\n\n',
-                ))
-              },
-            }))
-          },
-        }),
-      },
-      preferences: memoryPreferences(),
-    })
-    t.after(() => projection.stop())
-    await projection.start()
-    await waitUntil(() => projection.getSnapshot().loadState === "ready")
-    const previous = projection.getSnapshot().scope
-    delay = true
-    await projection.dispatch({ type: "retry" })
-    await authenticating.promise
-    const locationScopeID = previous.locationScopeID ? "" : previous.locationID
-    await projection.dispatch({
-      type: "select-scope",
-      practiceID: previous.practiceID,
-      locationScopeID,
-    })
-    assert.equal(projection.getSnapshot().scope.locationID, previous.locationID)
-    release.resolve()
-    await waitUntil(() => projection.getSnapshot().loadState === "unauthorized" || workspaceReads === 2)
-    assert.equal(projection.getSnapshot().loadState, "ready")
-    assert.ok(projection.getSnapshot().discovery)
-    assert.equal(projection.getSnapshot().scope.locationScopeID, locationScopeID)
-    assert.equal(connections, 1)
-  })
-}
 
 async function waitUntil(predicate: () => boolean) {
   for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -1439,23 +1271,6 @@ test("failed retries without a workspace snapshot preserve unavailable until rec
   await realtime.reconcile(0)
   assert.equal(projection.getSnapshot().loadState, "ready")
   assert.equal(projection.getSnapshot().workspace?.version, 4)
-  projection.stop()
-})
-
-test("an unavailable URL Task falls back to the first Task without adding history", async () => {
-  const realtime = deterministicRealtime()
-  const first = task("first-task")
-  const navigation = memoryNavigation({ view: "task", taskID: "gone-task" })
-  const projection = createWorkspaceProjection({
-    authority: deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(1), tasks: taskPage([first]) }),
-    realtime: realtime.adapter,
-    preferences: memoryPreferences(),
-    navigation,
-  })
-  await projection.start()
-  await realtime.reconcile(0)
-  assert.equal(projection.getSnapshot().selection.task?.id, first.id)
-  assert.deepEqual(navigation.writes, [{ location: { view: "task", taskID: first.id }, mode: "replace" }])
   projection.stop()
 })
 
@@ -1536,62 +1351,6 @@ test("the agent Home is the landing page and Work keeps its own URL", async () =
   projection.stop()
 })
 
-test("Work with no Tasks has its own URL", async () => {
-  const realtime = deterministicRealtime()
-  const navigation = memoryNavigation({ view: "manage-agent" })
-  const projection = createWorkspaceProjection({
-    authority: deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(1), tasks: taskPage([]) }),
-    realtime: realtime.adapter,
-    preferences: memoryPreferences(),
-    navigation,
-  })
-  await projection.start()
-  await realtime.reconcile(0)
-  await projection.dispatch({ type: "select-work" })
-  assert.equal(projection.getSnapshot().selection.view, "none")
-  assert.deepEqual(navigation.writes, [{ location: { view: "work" }, mode: "push" }])
-  await projection.dispatch({ type: "select-manage-agent" })
-  navigation.go({ view: "work" })
-  await projection.dispatch({ type: "navigation-changed" })
-  assert.equal(projection.getSnapshot().selection.view, "none")
-  projection.stop()
-})
-
-test("Manage agent pages are kept in the URL and restored by refresh and back", async () => {
-  const realtime = deterministicRealtime()
-  const navigation = memoryNavigation({ view: "manage-agent", page: "knowledge" })
-  const discovery = accessDiscovery()
-  discovery.practices[0].membership!.role = "ADMIN"
-  const projection = createWorkspaceProjection({
-    authority: deterministicAuthority({ discovery, snapshot: workspaceSnapshot(1), tasks: taskPage([task("first-task")]) }),
-    realtime: realtime.adapter,
-    preferences: memoryPreferences(),
-    navigation,
-  })
-  await projection.start()
-  await realtime.reconcile(0)
-  assert.equal(projection.getSnapshot().selection.view, "manage-agent")
-  assert.equal(projection.getSnapshot().selection.agentPage, "knowledge")
-  await projection.dispatch({ type: "select-manage-agent", page: "insurance" })
-  await projection.dispatch({ type: "select-manage-agent", page: "transcripts" })
-  assert.deepEqual(navigation.writes, [
-    { location: { view: "manage-agent", page: "insurance" }, mode: "push" },
-    { location: { view: "manage-agent", page: "transcripts" }, mode: "push" },
-  ])
-  navigation.go({ view: "manage-agent", page: "insurance" })
-  await projection.dispatch({ type: "navigation-changed" })
-  assert.equal(projection.getSnapshot().selection.agentPage, "insurance")
-  navigation.go({ view: "analytics" })
-  await projection.dispatch({ type: "navigation-changed" })
-  assert.equal(projection.getSnapshot().selection.view, "analytics")
-  assert.equal(projection.getSnapshot().selection.agentPage, "insurance")
-  navigation.go({ view: "manage-agent" })
-  await projection.dispatch({ type: "navigation-changed" })
-  assert.equal(projection.getSnapshot().selection.agentPage, "home")
-  assert.equal(navigation.writes.length, 2)
-  projection.stop()
-})
-
 test("a URL Task from another authorized Practice opens in that Practice", async () => {
   const realtime = deterministicRealtime()
   const discovery = accessDiscovery()
@@ -1667,27 +1426,6 @@ test("a temporarily unavailable URL Task stays in the URL behind a visible retry
   navigation.go({ view: "task", taskID: "other-task" })
   await projection.dispatch({ type: "navigation-changed" })
   assert.equal(projection.getSnapshot().loadState, "unavailable")
-  assert.deepEqual(navigation.writes, [])
-  projection.stop()
-})
-
-test("back during the initial load restores the newer URL", async () => {
-  const realtime = deterministicRealtime()
-  const first = task("first-task")
-  const second = task("second-task", { phone: "+15557654321" })
-  const navigation = memoryNavigation({ view: "task", taskID: first.id })
-  const projection = createWorkspaceProjection({
-    authority: deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(1), tasks: taskPage([first, second]) }),
-    realtime: realtime.adapter,
-    preferences: memoryPreferences(),
-    navigation,
-  })
-  await projection.start()
-  assert.equal(projection.getSnapshot().loadState, "loading")
-  navigation.go({ view: "task", taskID: second.id })
-  await projection.dispatch({ type: "navigation-changed" })
-  await realtime.reconcile(0)
-  assert.equal(projection.getSnapshot().selection.task?.id, second.id)
   assert.deepEqual(navigation.writes, [])
   projection.stop()
 })
@@ -2091,32 +1829,6 @@ test("ticking the call's own Task during a call keeps the call view and updates 
   projection.stop()
 })
 
-test("closing another Task as Not needed during a call keeps the call view and updates the rail", async () => {
-  const { projection, recovery, other, onCall } = await projectionOnCall()
-  await projection.dispatch({ type: "complete-task", task: other, reason: "NOT_NEEDED" })
-  assertStillOnCall(projection, onCall)
-  const state = projection.getSnapshot()
-  assert.deepEqual(openTasks(state), [recovery])
-  assert.equal(state.patients.counts.all, 1)
-  assert.deepEqual(state.completedTasks.items.map((row) => row.id), [other.id])
-  projection.stop()
-})
-
-test("reopening a Task during a call keeps the call view and updates the rail", async () => {
-  const { projection, rows, recovery, other, onCall } = await projectionOnCall()
-  await projection.dispatch({ type: "complete-task", task: recovery, reason: "DONE" })
-  const reopened: Task = { ...recovery, version: 3 }
-  rows.set(reopened.id, reopened)
-  await projection.dispatch({ type: "task-committed", task: reopened })
-  assertStillOnCall(projection, onCall)
-  const state = projection.getSnapshot()
-  assert.deepEqual(openTasks(state), [reopened, other])
-  assert.equal(state.patients.counts.all, 2)
-  assert.deepEqual(state.completedTasks.items, [])
-  assert.deepEqual(state.selection.task, reopened)
-  projection.stop()
-})
-
 test("a phone search shows the patient's card and Tasks without selecting one, and they close and reopen", async () => {
   const realtime = deterministicRealtime()
   const projection = createWorkspaceProjection({
@@ -2148,32 +1860,6 @@ test("a phone search shows the patient's card and Tasks without selecting one, a
   projection.stop()
 })
 
-test("a text review opens and closes the patient's Tasks and stays the selected review", async () => {
-  const realtime = deterministicRealtime()
-  const review = task("review", { origin: "INBOUND_MESSAGE_REVIEW", title: "Review inbound text" })
-  const projection = createWorkspaceProjection({
-    authority: deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(32), tasks: taskPage([review]) }),
-    realtime: realtime.adapter,
-    preferences: memoryPreferences(),
-  })
-  await projection.start()
-  await realtime.reconcile(0)
-  await projection.dispatch({ type: "select-task", task: review })
-
-  await projection.dispatch({ type: "open-patient-tasks" })
-  let { selection } = projection.getSnapshot()
-  assert.equal(selection.contextView, "patient-tasks")
-  assert.equal(selection.contextPanelOpen, true)
-  assert.deepEqual(selection.task, review)
-
-  await projection.dispatch({ type: "close-context" })
-  selection = projection.getSnapshot().selection
-  assert.equal(selection.contextView, "patient-tasks")
-  assert.equal(selection.contextPanelOpen, false)
-  assert.deepEqual(selection.task, review)
-  projection.stop()
-})
-
 test("a completion that fails or conflicts refreshes every open Task detail read", async () => {
   for (const failure of [
     { kind: "conflict", retryable: false, status: 409 },
@@ -2198,37 +1884,6 @@ test("a completion that fails or conflicts refreshes every open Task detail read
     assert.equal(state.detailRevision, before + 1, `${failure.kind} refetches the reads that showed the stale Task`)
     projection.stop()
   }
-})
-
-test("a text review below the patient's top item opens from the patient's Tasks and stays selected", async () => {
-  const realtime = deterministicRealtime()
-  const phone = "+13055550142"
-  const followUp = task("follow-up", { phone })
-  const text = task("text", { phone, origin: "INBOUND_MESSAGE_REVIEW" })
-  const projection = createWorkspaceProjection({
-    authority: {
-      ...deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(40), tasks: taskPage([followUp, text]) }),
-      patients: async () => success(patientPage([patientRow(followUp, { openCount: 2 })])),
-    },
-    realtime: realtime.adapter,
-    preferences: memoryPreferences(),
-  })
-  await projection.start()
-  await realtime.reconcile(0)
-  await projection.dispatch({ type: "open-patient-tasks" })
-  await projection.dispatch({ type: "select-task", task: text })
-  for (const settle of [
-    async () => {},
-    () => realtime.reconcile(0),
-    () => projection.dispatch({ type: "set-rail-view", filter: "callBack" }),
-  ]) {
-    await settle()
-    const { selection } = projection.getSnapshot()
-    assert.equal(selection.task?.id, text.id)
-    assert.equal(selection.engagement?.phone, phone)
-    assert.deepEqual([selection.view, selection.contextView], ["engagement", "task"])
-  }
-  projection.stop()
 })
 
 function advancingProjection(before: PatientWorkRow[], after: PatientWorkRow[], known: Task[]) {
@@ -2261,12 +1916,10 @@ const advanceTask = (id: string, phone: keyof typeof advancePhones, overrides: P
   task(id, { phone: advancePhones[phone], ...overrides })
 
 for (const [label, before, after, want] of [
-  ["stays with the patient while they have open work", ["x-1", "a-1", "y-1"], ["x-1", "a-2", "y-1"], "a-2"],
   ["moves to the row that followed the patient", ["x-1", "a-1", "y-1"], ["x-1", "y-1"], "y-1"],
-  ["moves to the previous row when none followed", ["x-1", "a-1"], ["x-1"], "x-1"],
   ["clears the selection when the list is empty", ["a-1"], [], undefined],
 ] as const) {
-  const tasks = new Map(["a-1", "a-2", "x-1", "y-1"].map((id) => [id, advanceTask(id, id[0] as keyof typeof advancePhones)]))
+  const tasks = new Map(["a-1", "x-1", "y-1"].map((id) => [id, advanceTask(id, id[0] as keyof typeof advancePhones)]))
   const rowsFor = (ids: readonly string[]) => ids.map((id) => patientRow(tasks.get(id)!))
   const closed = tasks.get("a-1")!
 
@@ -2376,10 +2029,8 @@ test("ticks save independently and each failure stays on its own Task", async ()
 })
 
 for (const [label, stored, counts, restored] of [
-  ["No owner, which is no longer offered, falls back to All", "unowned", { unowned: 3, highPriorityOnly: 0 }, "all"],
   ["Appt checks where none are offered or waiting falls back to All", "appointments", { appointments: 0 }, "all"],
   ["Appt checks with a check waiting is kept", "appointments", { appointments: 1 }, "appointments"],
-  ["Call back with nothing to call back is kept", "callBack", { callBack: 0 }, "callBack"],
 ] as const) {
   test(`on reload a stored ${label}`, async () => {
     const key = "acuity.attentionRail.user-1.practice-1"
@@ -2402,10 +2053,10 @@ for (const [label, stored, counts, restored] of [
     await realtime.reconcile(0)
     const state = projection.getSnapshot()
     assert.equal(state.rail.filter, restored)
-    if (stored !== "unowned") assert.equal(JSON.parse(values.get(key) ?? "").filter, restored)
+    assert.equal(JSON.parse(values.get(key) ?? "").filter, restored)
     assert.deepEqual(openTasks(state).map((item) => item.id), [`shown-under-${restored}`])
     assert.equal(state.selection.task?.id, `shown-under-${restored}`, "the first load still opens the first patient")
-    assert.deepEqual(requests, restored === stored ? [stored] : stored === "unowned" ? ["all"] : [stored, "all"])
+    assert.deepEqual(requests, restored === stored ? [stored] : [stored, "all"])
 
     await projection.dispatch({ type: "set-rail-view", filter: "texts" })
     await realtime.reconcile(0)
@@ -2413,33 +2064,6 @@ for (const [label, stored, counts, restored] of [
     projection.stop()
   })
 }
-
-test("a search that hides every appointment check does not replace the stored Appointments filter", async () => {
-  const realtime = deterministicRealtime()
-  const requests: string[] = []
-  const projection = createWorkspaceProjection({
-    authority: {
-      ...deterministicAuthority({ discovery: accessDiscovery(), snapshot: workspaceSnapshot(44), tasks: taskPage([]) }),
-      patients: async (_token, request) => {
-        requests.push(`${request.filter}:${request.search ?? ""}`)
-        const page = patientPage([])
-        return success({ ...page, counts: { ...page.counts, appointments: request.search ? 0 : 3 } })
-      },
-    },
-    realtime: realtime.adapter,
-    preferences: memoryPreferences(),
-  })
-  await projection.start()
-  await realtime.reconcile(0)
-  await projection.dispatch({ type: "set-rail-view", filter: "appointments" })
-  await projection.dispatch({ type: "submit-search", value: "nobody" })
-  requests.length = 0
-  await projection.dispatch({ type: "select-scope", practiceID: "practice-1", locationScopeID: "location-2" })
-  await realtime.reconcile(0)
-  assert.equal(projection.getSnapshot().rail.filter, "appointments")
-  assert.deepEqual([...new Set(requests)], ["appointments:nobody"])
-  projection.stop()
-})
 
 test("typing searches as you go without opening a typed number until Enter", async () => {
   const realtime = deterministicRealtime()

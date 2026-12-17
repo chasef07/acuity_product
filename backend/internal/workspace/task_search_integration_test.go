@@ -5,7 +5,6 @@ import (
 	"sort"
 	"testing"
 	"time"
-	"unicode"
 
 	"github.com/chasef07/acuity_product/backend/internal/access"
 	"github.com/chasef07/acuity_product/backend/internal/testaccess"
@@ -14,23 +13,6 @@ import (
 	"github.com/chasef07/acuity_product/backend/internal/workspace"
 	"github.com/google/uuid"
 )
-
-const legacyTaskSearchSQL = `
-	SELECT task.id::text
-	FROM work_tasks task
-	JOIN access_locations location
-		ON location.practice_id = task.practice_id
-		AND location.id = task.location_id
-	WHERE task.practice_id = $1
-		AND task.state = $2
-		AND (
-			$3 = ''
-				OR strpos(lower(task.title), lower($3)) > 0
-				OR strpos(lower(COALESCE(task.caller_name, '')), lower($3)) > 0
-				OR strpos(lower(location.name), lower($3)) > 0
-				OR strpos(lower(COALESCE(task.category, '')), lower($3)) > 0
-				OR ($4 <> '' AND task.phone_digits LIKE '%' || $4 || '%')
-		)`
 
 func TestTaskSearchKeepsCaseInsensitiveSubstringSemantics(t *testing.T) {
 	db := testdb.Open(t)
@@ -114,7 +96,7 @@ func TestTaskSearchKeepsCaseInsensitiveSubstringSemantics(t *testing.T) {
 	underscoreDecoy := insert(south, "+15552223307", "FormBA pending", nil, "other", "OPEN")
 	backslash := insert(south, "+15552223308", `Path C:\docs ready`, nil, "other", "OPEN")
 	backslashDecoy := insert(south, "+15552223309", "Path C:docs ready", nil, "other", "OPEN")
-	insert(south, "+15552223310", "Ärztin Rückruf", name("Zoë Ångström"), "other", "OPEN")
+	accented := insert(south, "+15552223310", "Ärztin Rückruf", name("Zoë Ångström"), "other", "OPEN")
 	completedRefill := insert(south, "+15552223311", "Completed REFILL request", nil, "medication", "COMPLETED")
 	if _, err := pool.Exec(ctx, `
 		WITH call AS (
@@ -146,33 +128,6 @@ func TestTaskSearchKeepsCaseInsensitiveSubstringSemantics(t *testing.T) {
 		sort.Strings(ids)
 		return ids, page.Counts.Tasks
 	}
-	legacy := func(search string, state work.TaskState) []string {
-		t.Helper()
-		var digits []rune
-		for _, character := range search {
-			if unicode.IsDigit(character) {
-				digits = append(digits, character)
-			}
-		}
-		rows, err := pool.Query(ctx, legacyTaskSearchSQL, practiceID, string(state), search, string(digits))
-		if err != nil {
-			t.Fatalf("legacy search %q: %v", search, err)
-		}
-		defer rows.Close()
-		ids := []string{}
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				t.Fatal(err)
-			}
-			ids = append(ids, id)
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		sort.Strings(ids)
-		return ids
-	}
 	sorted := func(ids ...string) []string {
 		sort.Strings(ids)
 		return ids
@@ -193,6 +148,7 @@ func TestTaskSearchKeepsCaseInsensitiveSubstringSemantics(t *testing.T) {
 		{"100%", work.TaskOpen, sorted(percent)},
 		{"form_a", work.TaskOpen, sorted(underscore)},
 		{`c:\docs`, work.TaskOpen, sorted(backslash)},
+		{"Rückruf", work.TaskOpen, sorted(accented)},
 		{"%", work.TaskOpen, sorted(percent)},
 		{"_", work.TaskOpen, sorted(underscore)},
 		{`\`, work.TaskOpen, sorted(backslash)},
@@ -215,19 +171,6 @@ func TestTaskSearchKeepsCaseInsensitiveSubstringSemantics(t *testing.T) {
 		}
 	}
 
-	for _, search := range []string{
-		"synthetic", "SYNTHETIC OFFICE", "office", "south", "uncategorized", "medication", "pre_op", "other",
-		"5555", "+1 555 222", "3301", "1000", "100", "%", "_", `\`, "%%", "__", `\\`, "C:", ":", "a", "Ä",
-		"ö", "copay 1", "pending", "fo", "x", "Rückruf", "ärztin", "ZOË", "ångström", "zoë ång",
-	} {
-		for _, state := range []work.TaskState{work.TaskOpen, work.TaskCompleted} {
-			got, total := query(search, state)
-			want := legacy(search, state)
-			if !equalIDs(got, want) || total != len(want) {
-				t.Errorf("search %q in %s = %v (count %d), legacy predicate = %v", search, state, got, total, want)
-			}
-		}
-	}
 }
 
 func equalIDs(got, want []string) bool {

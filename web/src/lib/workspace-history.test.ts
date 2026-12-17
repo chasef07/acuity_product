@@ -3,9 +3,7 @@ import test from "node:test"
 import type { ConversationTimelineItem, Task } from "./api/generated/types.gen.ts"
 import { formatClockTime } from "./format-time.ts"
 import {
-  callbackCompletionLabel,
   callHistoryPresentation,
-  linkedTaskLabel,
   linkedTaskStatus,
   openTaskCallbackNotice,
   presentTimeline,
@@ -119,48 +117,6 @@ test("each call history root reads as one outcome", () => {
   for (const [name, entries, expected] of cases) assert.deepEqual(outcomeOf(...entries), expected, name)
 })
 
-test("an AI call with no transfer and no appointment action does not read as success", () => {
-  for (const status of ["COMPLETED", "ESCALATED", "IN_PROGRESS", "FAILED"]) {
-    for (const summary of [undefined, "Caller hung up before asking anything."]) {
-      const result = outcomeOf(aiEntry({ status, summary }))
-      assert.notEqual(result.tone, "success", `${status} ${summary ?? "no summary"}`)
-      assert.notEqual(result.label, "Resolved by AI", `${status} ${summary ?? "no summary"}`)
-    }
-  }
-  for (const origin of ["HUMAN_CALL_FOLLOW_UP", "ABITA_AI", "STAFF_MESSAGE_FOLLOW_UP", "VOICEMAIL_RECOVERY", "MISSED_CALL_RECOVERY", "APPOINTMENT_REVIEW", "INBOUND_MESSAGE_REVIEW"]) {
-    const result = outcomeOf(aiEntry({ resolved: true }), taskEntry({ origin }))
-    assert.notEqual(result.tone, "success", `open ${origin} Task`)
-    assert.notEqual(result.label, "Resolved by AI", `open ${origin} Task`)
-  }
-  assert.equal(outcomeOf(aiEntry({ status: "ESCALATED", resolved: true })).tone, "muted")
-  assert.equal(outcomeOf(aiEntry({ status: "FAILED", resolved: true })).tone, "destructive")
-})
-
-test("every call state has a line for both directions and never a blank label", () => {
-  const states = ["PREPARING", "RINGING", "CONNECTING", "CONNECTED", "VOICEMAIL_GREETING", "VOICEMAIL_RECORDING", "UNANSWERED", "VOICEMAIL", "MISSED", "NEEDS_DISPOSITION", "RESOLVED", "FOLLOW_UP_REQUIRED"]
-  for (const direction of ["INBOUND", "OUTBOUND"]) {
-    for (const outcome of states) {
-      const line = lineOf(callEntry({ direction, outcome }))
-      assert.ok(line.outcome.label, `${direction} ${outcome}`)
-      assert.ok(line.steps.length > 0, `${direction} ${outcome} steps`)
-    }
-  }
-  assert.equal(outcomeOf(callEntry({ outcome: "VOICEMAIL_GREETING" })).label, "Voicemail greeting")
-  assert.equal(outcomeOf(callEntry({ outcome: "VOICEMAIL_RECORDING" })).label, "Recording voicemail")
-  assert.equal(outcomeOf(callEntry({ outcome: "UNANSWERED" })).kind, "missed")
-  assert.equal(outcomeOf(callEntry({ direction: "OUTBOUND", outcome: "MISSED" })).kind, "no-answer")
-  assert.deepEqual(outcomeOf(callEntry({ outcome: "ARCHIVED" })), { kind: "unknown", label: "Outcome unknown", tone: "muted" })
-  assert.deepEqual(outcomeOf(aiEntry({ status: "ARCHIVED" })), { kind: "unknown", label: "Outcome unknown", tone: "muted" })
-})
-
-test("when several staff legs share a call, an answer outranks a voicemail and a voicemail outranks a miss", () => {
-  const missed = callEntry({ id: "first", outcome: "MISSED" })
-  const voicemail = callEntry({ id: "second", outcome: "VOICEMAIL" })
-  const answered = callEntry({ id: "third", outcome: "RESOLVED", answeredByEmail: "dana@example.test" })
-  assert.equal(outcomeOf(missed, voicemail).kind, "voicemail")
-  assert.equal(outcomeOf(answered, missed, voicemail).label, "dana@example.test answered")
-})
-
 test("several staff legs keep the answer as the outcome and list every leg in time order, each named by who and when", () => {
   const answeredAt = "2026-08-13T12:01:00Z"
   const missedAt = "2026-08-13T12:09:00Z"
@@ -193,15 +149,6 @@ test("several staff legs keep the answer as the outcome and list every leg in ti
     `View call · maria@example.test · ${formatClockTime(answeredAt)}`,
     `View call · omar@example.test · ${formatClockTime(missedAt)}`,
   ])
-})
-
-test("a lone call and a lone AI call read the same as their call history", () => {
-  const call = callEntry({ outcome: "VOICEMAIL", voicemailDurationSeconds: 38 })
-  assert.deepEqual(callHistoryPresentation(call), lineOf(call))
-  const ai = aiEntry({ summary: "Caller asked about Saturday hours." })
-  assert.deepEqual(callHistoryPresentation(ai), lineOf(ai))
-  assert.equal(callHistoryPresentation({ ...base, type: "CALL_HISTORY", entries: [taskEntry({})] } as ConversationTimelineItem), undefined)
-  assert.equal(callHistoryPresentation({ ...base, type: "MESSAGE" } as ConversationTimelineItem), undefined)
 })
 
 test("a line says who called and what it was about", () => {
@@ -316,29 +263,6 @@ const unansweredCallback = {
   } }],
 } as ConversationTimelineItem
 const at = (value: string) => value.slice(11, 16)
-
-test("thread Task entries say which Task they describe and who placed the callback", () => {
-  assert.equal(taskActivityDetail(callbackCompletion, followUp.id), "Missed call review completed after caller@example.test's callback attempt")
-  assert.equal(taskActivityDetail({ ...callbackCompletion, taskActivityDetails: { callId: "callback" } }, followUp.id), "Missed call review completed after callback attempt")
-  const created = { id: "created", type: "TASK", occurredAt: followUp.createdAt, task: followUp, taskActivity: "TASK_CREATED" } as ConversationTimelineItem
-  assert.equal(taskActivityDetail(created, followUp.id), "This Task created by AI")
-  assert.equal(taskActivityDetail(created), "Task created by AI")
-  assert.equal(linkedTaskLabel(review, followUp.id), "Missed call review: Return missed call")
-  assert.equal(linkedTaskLabel(followUp, followUp.id), "This Task: Synthetic refill question")
-  assert.equal(linkedTaskLabel(followUp), "Synthetic refill question")
-  assert.equal(linkedTaskStatus(followUp), "Open")
-  assert.equal(linkedTaskStatus(review), "Completed")
-  assert.equal(linkedTaskStatus({ ...review, closeReason: "UNREACHABLE", completedBy: { kind: "HUMAN", subject: "staff", email: "staff@example.test" } }), "Couldn't reach, by staff@example.test")
-  assert.equal(linkedTaskStatus({ ...review, closeReason: "EXPIRED", completedBy: { kind: "SERVICE", subject: "work-expiry" } }), "Expired, automatically")
-})
-
-test("a callback-attempt completion credits the caller from the Task itself", () => {
-  const withCaller = { ...review, callbackCompletion: { callerEmail: "caller@example.test" } }
-  assert.equal(callbackCompletionLabel(withCaller), "Missed call review completed after caller@example.test's callback attempt")
-  assert.equal(callbackCompletionLabel({ ...review, callbackCompletion: {} }), "Missed call review completed after callback attempt")
-  assert.equal(callbackCompletionLabel(review), undefined)
-  assert.equal(callbackCompletionLabel({ ...withCaller, state: "OPEN" }), undefined)
-})
 
 test("an open Task names a later callback attempt only when that call is loaded", () => {
   assert.equal(

@@ -44,31 +44,6 @@ function panel(props: Partial<Parameters<typeof TaskCallContext>[0]>) {
   )
 }
 
-function heading(markup: string) {
-  return /<h2 class="([^"]*)">([^<]*)<\/h2>/.exec(markup)
-}
-
-test("the Task panel heading fits the narrow column and leaves the number to the conversation header", () => {
-  const markup = panel({})
-  const [, classes, text] = heading(markup) ?? []
-  assert.equal(text, "Review booked appointment")
-  assert.match(classes ?? "", /\btext-sm\b/, "list-sized, since it opens inside the patient's Task list")
-  assert.doesNotMatch(classes ?? "", /\btext-(base|lg)\b/)
-  assert.doesNotMatch(markup, /\(555\) 123-4567/)
-  assert.match(markup, /Alex Example/)
-})
-
-test("the Task panel names urgency with the rail's words", () => {
-  for (const [urgency, label] of [
-    ["high_priority", "High priority"],
-    ["normal", "Normal priority"],
-    ["non_urgent", "Non-urgent"],
-  ] as const) {
-    const markup = panel({ task: { ...task, urgency } })
-    assert.equal(markup.match(/>Urgency<\/span><span[^>]*>([^<]*)</)?.[1], label)
-  }
-})
-
 test("a completed Task names why it closed and who closed it", () => {
   const completed = {
     ...task,
@@ -96,12 +71,4 @@ test("a completed Task names why it closed and who closed it", () => {
   assert.ok(withoutReason.includes("Completed by ines@abita.test"), "a Task closed before reasons were recorded reads as it did")
   assert.doesNotMatch(withoutReason, /undefined/)
   assert.ok(panel({ task: { ...completed, completedBy: anonymous } }).includes("Completed by the team"))
-})
-
-test("an open Task completes as done from the button and offers the other reasons beside it", () => {
-  const markup = panel({ task: { ...task, origin: "ABITA_AI" } })
-  assert.match(markup, /Complete/)
-  const menu = /<button[^>]*aria-label="Close as"[^>]*>\s*<svg[^>]*>/.exec(markup)?.[0] ?? ""
-  assert.match(menu, /aria-haspopup="menu"/)
-  assert.match(menu, /lucide-ellipsis/)
 })

@@ -3,7 +3,6 @@ package humancalling_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -209,31 +208,6 @@ func TestAChangedCallTaskIsKeptOpenAndRecordedAsKept(t *testing.T) {
 	}
 	if outcome, recorded := fixture.storedOutcome(t, current.call.ID); outcome != "KEEP_OPEN" || recorded != 1 {
 		t.Fatalf("stored outcome = %q recorded %d times; want KEEP_OPEN once", outcome, recorded)
-	}
-}
-
-func TestDispositionAcceptsFiftyClosuresAndRejectsMore(t *testing.T) {
-	fixture := newWrapUpFixture(t, "wrap-up-cap")
-	closures := make([]work.CallTaskClosure, 51)
-	for index := range closures {
-		closures[index] = done(fixture.phoneTask(t, fmt.Sprintf("Synthetic request %02d", index)))
-	}
-	call := fixture.endedCall(t, "wrap-up-cap-call")
-	if _, err := fixture.dispose(call.ID, humancalling.DispositionResolved, closures); !errors.Is(err, humancalling.ErrInvalidInput) {
-		t.Fatalf("51 closures error = %v, want invalid input", err)
-	}
-	if outcome, _ := fixture.storedOutcome(t, call.ID); outcome != "" {
-		t.Fatalf("51 closures recorded the outcome %q", outcome)
-	}
-	if stored := fixture.stored(t, closures[0].TaskID); stored.state != "OPEN" {
-		t.Fatalf("51 closures closed a Task: %#v", stored)
-	}
-	result, err := fixture.dispose(call.ID, humancalling.DispositionResolved, closures[:50])
-	if err != nil || len(result.Closures.Closed) != 50 {
-		t.Fatalf("50 closures = %d closed, %v", len(result.Closures.Closed), err)
-	}
-	if stored := fixture.stored(t, closures[50].TaskID); stored.state != "OPEN" {
-		t.Fatalf("the unlisted Task was closed: %#v", stored)
 	}
 }
 

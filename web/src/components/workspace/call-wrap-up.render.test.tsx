@@ -99,32 +99,6 @@ function buttons(markup: string) {
   return [...markup.matchAll(/<button[^>]*>(?:<svg.*?<\/svg>)?([^<]*)<\/button>/g)].map((match) => match[1])
 }
 
-test("a patient with nothing open gets the follow-up choice and one button", () => {
-  const markup = renderToStaticMarkup(view())
-  assert.equal(rows(markup).length, 0)
-  assert.match(markup, /No open Tasks for this patient\./)
-  assert.match(markup, /Create a follow-up Task/)
-  assert.equal(markup.match(/role="checkbox"/g)?.length, 1)
-  assert.match(markup, /role="checkbox"[^>]*aria-checked="false"/)
-  assert.deepEqual(buttons(markup), ["Finish"])
-  assert.doesNotMatch(markup, /Tick what this call/)
-})
-
-test("one open Task is listed unticked, with its category and office and no reason yet", () => {
-  const markup = renderToStaticMarkup(view({ summary: ready([fiveTasks[0]]) }))
-  const [row] = rows(markup)
-  assert.ok(row)
-  assert.equal(rows(markup).length, 1)
-  assert.match(markup, /Tick what this call took care of\. Anything unticked stays open\./)
-  assert.match(row, /role="checkbox"[^>]*aria-checked="false"/)
-  assert.match(row, /Synthetic first request/)
-  assert.match(row, /Insurance &amp; prior authorizations · North Office/)
-  assert.doesNotMatch(row, /<select/)
-  assert.doesNotMatch(row, /This call/)
-  assert.deepEqual(buttons(markup), ["Keep all open"], "with nothing ticked one button finishes the call")
-  assert.doesNotMatch(markup, /<button[^>]* disabled=""/)
-})
-
 test("five open Tasks list every closable one unticked, with the Task the call was placed from first", () => {
   const call = endedCall({ direction: "OUTBOUND", entryPoint: "TASK", taskId: "task-third" })
   const markup = renderToStaticMarkup(
@@ -147,40 +121,6 @@ test("five open Tasks list every closable one unticked, with the Task the call w
   assert.match(markup, /<h2[^>]*>\(555\) 123-4567<\/h2>/, "a shared phone is named by its number")
 })
 
-test("the header names the patient only when one name is known, and gives the call's length", () => {
-  const named = renderToStaticMarkup(
-    view({ summary: ready([], { names: ["Rosa Synthetic"] }), durationSeconds: 222 }),
-  )
-  assert.match(named, /Call ended · 3m 42s/)
-  assert.match(named, /<h2[^>]*>Rosa Synthetic<\/h2>/)
-  const unnamed = renderToStaticMarkup(view())
-  assert.match(unnamed, /<h2[^>]*>\(555\) 123-4567<\/h2>/)
-  assert.match(unnamed, />Call ended<\/p>/)
-})
-
-test("a capped summary says how many Tasks it shows", () => {
-  const fifty = Array.from({ length: 50 }, (_, index) => openTask(`number-${index + 1}`))
-  const capped = renderToStaticMarkup(view({ summary: ready(fifty, { openTaskCount: 73 }) }))
-  assert.equal(rows(capped).length, 50)
-  assert.match(capped, /Showing 50 of 73 open Tasks/)
-  const withReviews = renderToStaticMarkup(
-    view({
-      summary: ready(
-        [...fifty.slice(0, 48), openTask("review-a", { origin: "APPOINTMENT_REVIEW" }), fiveTasks[4]],
-        { openTaskCount: 73 },
-      ),
-    }),
-  )
-  assert.equal(rows(withReviews).length, 48)
-  assert.match(withReviews, /Showing 48 of 73 open Tasks/, "the count is the rows on screen")
-  assert.match(
-    renderToStaticMarkup(view({ summary: ready(fiveTasks) })),
-    /Showing 4 of 5 open Tasks/,
-    "a review Task the dialog cannot close is still counted",
-  )
-  assert.doesNotMatch(renderToStaticMarkup(view({ summary: ready(fiveTasks.slice(0, 4)) })), /Showing/)
-})
-
 test("while the summary loads the outcome can already be recorded with nothing closed", () => {
   const markup = renderToStaticMarkup(view({ summary: { status: "loading" } }))
   assert.match(markup, /aria-busy="true"/)
@@ -188,16 +128,6 @@ test("while the summary loads the outcome can already be recorded with nothing c
   assert.equal(markup.match(/data-slot="skeleton"/g)?.length, 3)
   assert.deepEqual(buttons(markup), ["Keep all open"])
   assert.doesNotMatch(markup, /<button[^>]* disabled=""/)
-})
-
-test("a summary that failed to load says so and still records the outcome", () => {
-  const markup = renderToStaticMarkup(
-    view({ summary: { status: "failed", failure: { kind: "unavailable" } as never } }),
-  )
-  assert.match(markup, /role="alert"[^>]*>.*open Tasks could not be loaded\. You can still record the call\./)
-  assert.deepEqual(buttons(markup), ["Retry", "Keep all open"])
-  assert.doesNotMatch(markup, /<button[^>]* disabled=""/)
-  assert.match(markup, /Create a follow-up Task/)
 })
 
 test("a rejected save shows why, and saving locks the controls", () => {

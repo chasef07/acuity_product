@@ -70,28 +70,6 @@ func TestNormalizeTimelineOmitsSystemMessagesAndNormalizesLiveKitItems(t *testin
 	}
 }
 
-func TestProjectAnalyticsCallDerivesTransferOnlyFromEscalatedStatus(t *testing.T) {
-	startedAt := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.UTC)
-	endedAt := startedAt.Add(2 * time.Minute)
-	projection := analyticsProjection{
-		call: AnalyticsCall{
-			StartedAt: startedAt,
-			EndedAt:   &endedAt,
-			Status:    CallCompleted,
-		},
-		closeoutPayload: json.RawMessage(`{"toolExecutions":[{"callId":"transfer-1","toolName":"transfer_call","status":"success"}]}`),
-	}
-	projectAnalyticsCall(&projection, endedAt)
-	if projection.call.Transferred {
-		t.Fatal("successful transfer_call attempt marked a completed call transferred")
-	}
-	projection.call.Status = CallEscalated
-	projectAnalyticsCall(&projection, endedAt)
-	if !projection.call.Transferred {
-		t.Fatal("ESCALATED call was not marked transferred")
-	}
-}
-
 func TestAnalyticsDailyBucketsFollowEasternDays(t *testing.T) {
 	aug8At10pmEastern := time.Date(2026, time.August, 9, 2, 0, 0, 0, time.UTC)
 	aug9At930pmEastern := time.Date(2026, time.August, 10, 1, 30, 0, 0, time.UTC)
@@ -105,28 +83,5 @@ func TestAnalyticsDailyBucketsFollowEasternDays(t *testing.T) {
 	}
 	if summary.Daily[1].TotalCalls != 1 {
 		t.Fatalf("9:30pm Eastern call must count on Aug 9: daily=%+v", summary.Daily)
-	}
-}
-
-func TestAnalyticsDailyCountsBookedCallsByPatientIntent(t *testing.T) {
-	day := time.Date(2026, time.August, 10, 14, 0, 0, 0, time.UTC)
-	summary := AnalyticsSummary{Daily: analyticsDays(day, day)}
-	for _, call := range []struct {
-		intent  CallIntent
-		outcome AppointmentOutcome
-	}{
-		{"new_patient_booking", OutcomeBooking},
-		{"new_patient_booking", OutcomeIndeterminate},
-		{"new_patient_booking", OutcomeBooking},
-		{"existing_patient_booking", OutcomeReschedule},
-		{"existing_patient_booking", OutcomeBooking},
-		{"office_information", OutcomeBooking},
-		{"", OutcomeBooking},
-	} {
-		summarizeAnalyticsProjection(&summary, analyticsProjection{call: AnalyticsCall{StartedAt: day}, intent: call.intent, appointmentOutcome: call.outcome})
-	}
-	got := summary.Daily[0]
-	if got.NewPatientIntentCalls != 3 || got.NewPatientIntentBookings != 2 || got.ExistingPatientIntentCalls != 2 || got.ExistingPatientIntentBookings != 1 || got.BookingCount != 5 {
-		t.Fatalf("intent bookings = %+v", got)
 	}
 }

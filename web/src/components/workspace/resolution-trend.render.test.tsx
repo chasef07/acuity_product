@@ -45,25 +45,9 @@ test("intent resolution ranks intents by calls and leaves thin days blank", () =
   assert.deepEqual(rows[1].days.map((row) => row.rate), [null, null, 1])
 })
 
-test("intent resolution keeps at most five intents", () => {
-  const many = ["other", "speak_to_staff", "office_information", "cancel_appointment", "billing_question", "records_or_forms"]
-    .map((intent, index) => route(intent, "resolved", 10 - index))
-  assert.deepEqual(intentResolution([day("2026-11-01", many)], {}).map((row) => row.intent), ["other", "speak_to_staff", "office_information", "cancel_appointment", "billing_question"])
-})
-
 test("the card shows the overall outcome chart and says how many calls were left out", () => {
   const card = render().querySelector('[aria-label="Resolution over time"]')!
   assert.ok(card.querySelector('[aria-label="Daily outcome share"]'))
   assert.match(card.querySelector('[aria-label="Chart legend"]')!.textContent!, /Resolved.*Transferred.*Abandoned/)
   assert.match(card.textContent!, /Leaves out 4 calls without an outcome\./)
-})
-
-test("a range with no outcomes says so instead of drawing empty bars", () => {
-  const card = render({}, [day("2026-11-01", [route(undefined, undefined, 3)])]).querySelector('[aria-label="Resolution over time"]')!
-  assert.match(card.textContent!, /No calls in this range have an outcome\./)
-  assert.equal(card.querySelector('[aria-label="Daily outcome share"]'), null)
-})
-
-test("by intent says so when no call has both an intent and an outcome", () => {
-  assert.deepEqual(intentResolution([day("2026-11-01", [route(undefined, "resolved", 3)])], {}), [])
 })

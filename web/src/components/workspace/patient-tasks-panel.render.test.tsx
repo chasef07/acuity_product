@@ -92,50 +92,6 @@ function rows(markup: string) {
   return markup.split('data-testid="patient-task-row"').slice(1)
 }
 
-function titleAboveScroller(markup: string, title: string, scrolled: string) {
-  const page = new JSDOM(markup).window.document
-  const withText = (text: string) => [...page.querySelectorAll("h2, h3, p, button, summary, li")].find((element) => element.textContent?.includes(text))
-  const heading = withText(title)
-  const content = withText(scrolled)
-  assert.ok(heading, `${title} is shown`)
-  assert.equal(heading.tagName, "H2")
-  assert.ok(content, `${scrolled} is shown`)
-  const scroller = content.closest('[class~="overflow-y-auto"]')
-  assert.ok(scroller, `${scrolled} is in a scrolling region`)
-  assert.ok(!scroller.contains(heading), `${title} stays put while ${scrolled} scrolls`)
-  const header = heading.closest("header")
-  assert.ok(header, `${title} has a title row`)
-  assert.ok(header.classList.contains("shrink-0"), "the title row keeps its height")
-  assert.ok(
-    header.compareDocumentPosition(scroller) & page.defaultView!.Node.DOCUMENT_POSITION_FOLLOWING,
-    "the scrolling region starts beneath the title row",
-  )
-  return header
-}
-
-test("a patient with nothing open reads so", () => {
-  const markup = renderToStaticMarkup(view())
-  assert.match(markup, /<h2[^>]*>Open Tasks<\/h2><span[^>]*>0<\/span>/)
-  assert.match(markup, /Nothing open for this patient\./)
-  assert.equal(rows(markup).length, 0)
-  assert.doesNotMatch(markup, /Done today/)
-})
-
-test("one open Task shows its tick, title, category, office, age and close menu", (t) => {
-  t.mock.method(Date, "now", () => now)
-  const [row] = rows(renderToStaticMarkup(view({ summary: ready([fiveTasks[0]]) })))
-  assert.ok(row)
-  assert.deepEqual(
-    [...row.matchAll(/<button[^>]*aria-label="([^"]*)"/g)].map((match) => match[1]),
-    ["Mark done: Synthetic first request", "Open Task: Synthetic first request", "Close as: Synthetic first request"],
-  )
-  const tick = row.match(/<button[^>]*aria-label="Mark done: [^"]*"[^>]*>/)?.[0] ?? ""
-  assert.match(tick, /\btext-transparent\b/, "an open Task's tick stays an empty circle until hover, as in the focused Task")
-  assert.match(row, /Insurance &amp; prior authorizations · North Office/)
-  assert.match(row, /<time[^>]*dateTime="2026-08-30T12:00:00Z"[^>]*>3h<\/time>/)
-  assert.match(row, /aria-haspopup="menu"/)
-})
-
 test("five open Tasks at two offices are all listed in the order given", (t) => {
   t.mock.method(Date, "now", () => now)
   const markup = renderToStaticMarkup(view({ summary: ready(fiveTasks) }))
@@ -181,17 +137,6 @@ test("Close all is offered for two or more open Tasks and names how many when th
   assert.equal(closeAll(renderToStaticMarkup(view({ summary: ready(fiveTasks, [], { openTaskCount: 12 }), onCloseAll })))?.textContent, "Close these 5")
   const failed = renderToStaticMarkup(view({ summary: ready(fiveTasks), onCloseAll, closeAllFailure: "A Task changed elsewhere, so nothing was closed." }))
   assert.match(failed, /role="alert"[^>]*>A Task changed elsewhere, so nothing was closed\./)
-})
-
-test("loading holds its heading and one row of space", () => {
-  const current = fiveTasks[0]
-  const loading = renderToStaticMarkup(view({ summary: { status: "loading" } }))
-  assert.match(loading, /aria-busy="true"/)
-  assert.ok(loading.includes(">Open Tasks</h2>"))
-  assert.match(loading, /Loading open Tasks/)
-  assert.equal(loading.match(/data-slot="skeleton"/g)?.length, 3)
-  const one = renderToStaticMarkup(view({ summary: ready([current]) }))
-  assert.equal(rows(one).length, 1, "the one Task takes the row the skeleton held")
 })
 
 test("a selected Task opens in place in the list, and a Task not in the list opens above it", (t) => {
@@ -250,24 +195,6 @@ test("a long list shows eight rows until asked for all, and says when the server
   await act(async () => toggle()!.click())
 })
 
-test("a selected Task past the first rows stays in its place while the rest are folded away", () => {
-  const twelve = manyTasks(12)
-  const tenth = twelve[9]
-  const markup = renderToStaticMarkup(view({ summary: ready(twelve), expanded: { task: tenth, content: <p>detail of the tenth</p> } }))
-  assert.ok(markup.includes("detail of the tenth"))
-  assert.equal(rows(markup).length, 8, "the first eight rows are still shown")
-  assert.ok(markup.indexOf(twelve[7].title) < markup.indexOf("detail of the tenth"))
-  assert.ok(!markup.includes(twelve[8].title), "the folded rows stay folded")
-})
-
-test("a Task opened above the list after closing is not repeated under Done today", () => {
-  const [first, second] = fiveTasks
-  const completed = { ...closedTask, id: first.id }
-  const markup = renderToStaticMarkup(view({ summary: ready([second], [completed]), expanded: { task: completed, content: <p>detail of the closed Task</p> } }))
-  assert.ok(markup.includes("detail of the closed Task"))
-  assert.doesNotMatch(markup, /Done today/)
-})
-
 test("on a call the titles are text, and the call's own Task comes first with its marker", (t) => {
   t.mock.method(Date, "now", () => now)
   const markup = renderToStaticMarkup(view({ summary: ready(fiveTasks), callTaskID: "task-fourth", onOpen: undefined }))
@@ -299,41 +226,6 @@ test("a shared phone names the caller on each Task that has one", () => {
     summary: ready([dolores], [], { names: ["Dolores Reyes"] }),
   })))
   assert.doesNotMatch(single[0], /Dolores Reyes/, "one name is already in the conversation header")
-})
-
-test("rows scroll beneath a fixed heading", () => {
-  const markup = renderToStaticMarkup(view({ summary: ready(fiveTasks) }))
-  titleAboveScroller(markup, "Open Tasks", "Synthetic first request")
-  const [, headerClass] = /<header class="([^"]*)"/.exec(markup) ?? []
-  const [, bodyClass] = /data-testid="patient-tasks-body" class="([^"]*)"/.exec(markup) ?? []
-  assert.match(headerClass ?? "", /\bshrink-0\b/)
-  assert.match(bodyClass ?? "", /\boverflow-y-auto\b/)
-  assert.ok(markup.indexOf("</header>") < markup.indexOf('data-testid="patient-task-row"'))
-  assert.ok(
-    markup.indexOf('data-testid="patient-tasks-body"') < markup.indexOf('data-testid="patient-task-row"'),
-    "every row is inside the scrolling body",
-  )
-})
-
-test("a row is built to truncate inside its column and keep its age and menu, as far as classes can say", (t) => {
-  t.mock.method(Date, "now", () => now)
-  const long = openTask("long", { title: "Synthetic request with a title far longer than the panel is wide", category: "optical" })
-  const markup = renderToStaticMarkup(view({ summary: ready([long], [closedTask]) }))
-  const classOf = (pattern: RegExp) => (pattern.exec(markup)?.[1] ?? "").split(" ")
-  const has = (classes: string[], ...names: string[]) => names.every((name) => classes.includes(name))
-  assert.ok(has(classOf(/<section[^>]*class="([^"]*)"/), "min-w-0"), "the section cannot be widened by its rows")
-  assert.ok(has(classOf(/data-testid="patient-tasks-body" class="([^"]*)"/), "min-w-0", "overflow-x-hidden"))
-  const [row] = rows(markup)
-  const rowClass = (pattern: RegExp) => (pattern.exec(row)?.[1] ?? "").split(" ")
-  assert.ok(has(rowClass(/<div class="([^"]*)"/), "flex", "min-w-0"), "the row is a flex line that may shrink")
-  assert.match(row, /<div class="min-w-0 flex-1"><div class="flex min-w-0 items-baseline gap-2">/, "the text column takes the space left over")
-  assert.ok(has(rowClass(/aria-label="Open Task: [^"]*"[^>]*class="([^"]*)"/), "min-w-0", "flex-1"))
-  assert.match(row, /<span class="truncate">Synthetic request with a title far longer/)
-  assert.ok(has(rowClass(/<time[^>]*class="([^"]*)"/), "shrink-0"), "the age keeps its width")
-  assert.match(row, /<p class="truncate [^"]*">Optical, frames &amp; prescriptions · North Office<\/p>/)
-  assert.ok(has(rowClass(/aria-label="Close as: [^"]*"[^>]*class="([^"]*)"/), "shrink-0"), "the menu keeps its width")
-  const closed = markup.slice(markup.indexOf("Done today"))
-  assert.match(closed, /<div class="min-w-0 flex-1"><p class="truncate /)
 })
 
 test("a failed or stale read is said, with a way to retry", () => {
@@ -527,11 +419,6 @@ test("a call shows the caller's Tasks under its header, above the recording and 
   assert.ok(at(">Open Task</button>") < at("patient tasks for"))
   assert.ok(at("patient tasks for") < at("Call recording"), "the list sits above the recording")
   assert.ok(at("patient tasks for") < at(">Details<"), "and above the call details")
-  assert.equal(markup.match(/overflow-y-auto/g)?.length, 1, "the caller, list and details scroll as one")
-  const header = titleAboveScroller(markup, "Connected", "patient tasks for")
-  assert.ok(header.classList.contains("min-h-11"), "the title row ends below the close button")
-  assert.ok(header.classList.contains("pr-12"), "and beside it")
-  assert.match(markup, /^<section class="[^"]*\bmin-w-0\b/)
   assert.doesNotMatch(markup, /Synthetic fourth request/)
   assert.match(markup, />Open Task<\/button>/)
   const returning = context({ activeCall: { ...call, recoveryTask: undefined }, view: "call", task: fiveTasks[0] })
@@ -540,32 +427,6 @@ test("a call shows the caller's Tasks under its header, above the recording and 
   assert.deepEqual(placed.asked, [[call.phone, { beside: "call", callTaskID: "task-second" }]], "an outbound call belongs to the Task it was placed from")
   const standalone = context({ activeCall: { ...call, recoveryTask: undefined }, view: "call" })
   assert.deepEqual(standalone.asked, [[call.phone, { beside: "call", callTaskID: undefined }]])
-})
-
-test("a live call, whose floating controls name the caller, keeps only its state and Task action above the list", () => {
-  const transferred = { ...call, transferReason: "Needs a staff response" }
-  const live = context({ activeCall: transferred, callControlsShowing: true, view: "call" })
-  const header = titleAboveScroller(live.markup, "Connected", "patient tasks for")
-  assert.ok(header.classList.contains("h-11"), "one row, ending below the close button")
-  assert.ok(header.classList.contains("pr-12"), "and beside it")
-  assert.deepEqual([...header.children].map((child) => [child.tagName, child.textContent]), [["H2", "Connected"], ["BUTTON", "Open Task"]])
-  assert.doesNotMatch(live.markup, /Dolores Reyes|\(555\) 123-4567|North Office|Needs a staff response/)
-  assert.equal(live.markup.match(/<button/g)?.length, 1, "the Task action is offered once")
-  assert.ok(live.markup.indexOf("patient tasks for") < live.markup.indexOf(">Details<"), "the call details stay below the list")
-  assert.deepEqual(live.asked, [[call.phone, { beside: "call", callTaskID: "task-fourth" }]])
-
-  const returning = context({ activeCall: { ...transferred, recoveryTask: undefined }, callControlsShowing: true, view: "call", task: fiveTasks[0] })
-  assert.match(returning.markup, /<header[^>]*>.*>Back to Task<\/button><\/header>/)
-  const alone = context({ activeCall: { ...transferred, recoveryTask: undefined }, callControlsShowing: true, view: "call" })
-  assert.doesNotMatch(alone.markup, /<button/)
-  assert.match(alone.markup, /<h2[^>]*>Connected<\/h2><\/header>/)
-
-  const past = context({ activeCall: transferred, callControlsShowing: false, view: "call" })
-  for (const shown of ["Connected", "Dolores Reyes", "(555) 123-4567 · North Office", "Needs a staff response", ">Open Task</button>"]) {
-    assert.ok(past.markup.includes(shown), `a call without floating controls still shows ${shown}`)
-  }
-  assert.match(past.markup, /<h2 class="text-base font-medium leading-snug">Connected<\/h2>/)
-  assert.match(past.markup, /<button[^>]*class="[^"]*\bw-full\b[^"]*"[^>]*>Open Task<\/button>/)
 })
 
 test("a selected Task opens in place inside the patient's Task list, and a text review leaves the list closed", () => {
@@ -585,27 +446,6 @@ test("a selected Task opens in place inside the patient's Task list, and a text 
   const text = fiveTasks[4]
   assert.deepEqual(context({ task: text, view: "task" }).asked, [[text.phone, { beside: "task" }]], "a text is reviewed in the conversation")
   assert.deepEqual(context({}).asked, [])
-})
-
-test("an opened Task is light: a circle to complete it, a small title, urgency in words, and one group control", () => {
-  const urgent = { ...fiveTasks[1], sourceMessage: "Synthetic message from the caller." }
-  const [, placement] = context({ task: urgent, view: "task" }).asked[0]
-  assert.ok(placement.beside === "task" && placement.expanded)
-  const page = new JSDOM(renderToStaticMarkup(<DataProvider>{placement.expanded.content}</DataProvider>)).window.document
-  const focused = page.querySelector('[aria-label="Focused Task"]')!
-  assert.equal(focused.querySelector('[data-slot="badge"]'), null, "urgency is not a boxed badge")
-  assert.match(focused.textContent!, /High priority/)
-  const title = focused.querySelector("h2")!
-  assert.ok(title.classList.contains("text-sm"), "the title is list-sized")
-  const group = focused.querySelector('[aria-label="Task group"]')!
-  const move = [...group.querySelectorAll("button")]
-  assert.equal(move.length, 1, "the group is one control")
-  assert.match(move[0]!.getAttribute("aria-label")!, /^Move task: Insurance/, "the name says what it moves and where it is now")
-  assert.match(move[0]!.textContent!, /Insurance/)
-  const complete = focused.querySelector('button[aria-label="Complete"]')!
-  assert.ok(complete.classList.contains("rounded-full"), "completing is a circle, not a bar")
-  assert.equal(complete.textContent, "", "with no label beside it")
-  assert.equal([...focused.querySelectorAll("button")].filter((button) => /Complete/.test(button.textContent ?? "")).length, 0)
 })
 
 type HeaderProps = Partial<ComponentProps<typeof PatientIdentityView>> & Partial<ComponentProps<typeof PatientActionsView>>

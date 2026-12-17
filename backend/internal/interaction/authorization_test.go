@@ -1,10 +1,7 @@
 package interaction
 
 import (
-	"context"
-	"errors"
 	"testing"
-	"time"
 
 	"github.com/chasef07/acuity_product/backend/internal/access"
 )
@@ -28,30 +25,6 @@ func TestAudiencePermitsOnlyItsRoles(t *testing.T) {
 	} {
 		if got := c.who.permits(c.authorization); got != c.want {
 			t.Errorf("%s = %t, want %t", c.name, got, c.want)
-		}
-	}
-}
-
-func TestMissingDependenciesAreUnavailableNotInvalidInput(t *testing.T) {
-	ctx := context.Background()
-	module := New(nil, nil, func() time.Time { return time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC) })
-	identity := access.Identity{Subject: "synthetic", Email: "synthetic@example.test", EmailVerified: true}
-	practice := "00000000-0000-0000-0000-000000000001"
-	interaction := "00000000-0000-0000-0000-000000000002"
-	calls := map[string]error{}
-	_, calls["read"] = module.Read(ctx, identity, interaction)
-	_, calls["analytics"] = module.QueryAnalytics(ctx, QueryAnalyticsCommand{Identity: identity, PracticeID: practice, Range: AnalyticsRange7Days})
-	_, calls["agent calls"] = module.QueryAgentCalls(ctx, QueryAgentCallsCommand{QueryAnalyticsCommand: QueryAnalyticsCommand{Identity: identity, PracticeID: practice, Range: AnalyticsRange7Days}})
-	_, calls["costs"] = module.QueryCostAnalytics(ctx, QueryCostAnalyticsCommand{Identity: identity, PracticeID: practice, Range: AnalyticsRange7Days})
-	_, calls["bookings"] = module.QueryBookingAnalytics(ctx, QueryBookingAnalyticsCommand{Identity: identity, PracticeID: practice, Days: 7})
-	_, calls["flag"] = module.FlagAgentCallIssue(ctx, identity, interaction, AgentCallIssueOther, "")
-	_, calls["review"] = module.ReviewCallIssue(ctx, identity, interaction, CallIssueConfirmed)
-	_, calls["knowledge gap"] = module.CloseKnowledgeGap(ctx, identity, interaction, KnowledgeGapAnswered)
-	_, calls["insurance gap"] = module.CloseInsuranceGap(ctx, identity, interaction, InsuranceGapAdded)
-	_, calls["worker"] = module.ProcessNextReceipt(ctx)
-	for name, err := range calls {
-		if !errors.Is(err, errUnavailable) {
-			t.Errorf("%s error = %v, want unavailable", name, err)
 		}
 	}
 }

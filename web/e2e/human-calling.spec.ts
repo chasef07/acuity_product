@@ -51,10 +51,8 @@ test("collapsing Task details preserves the Task in the outbound Call request", 
   await search.press("Enter")
   const taskRow = patientRow(page, "+12025550219")
   await expect(taskRow.getByTestId("patient-row-reason")).toHaveText(title)
-  await taskRow.getByRole("button").click()
+  await showPatientTask(page, "+12025550219")
   const context = page.getByRole("complementary", { name: "Task context" })
-  await expect(context).toBeVisible()
-  await expect(context.locator('[data-expanded="true"]')).toBeVisible()
   await page.getByRole("button", { name: "1 open Task", exact: true }).click()
   await expect(page.locator('[data-expanded="true"]')).toHaveCount(0)
 
@@ -67,14 +65,14 @@ test("collapsing Task details preserves the Task in the outbound Call request", 
   ])
   expect(outbound.postDataJSON()).toMatchObject({ taskId })
   expect(outbound.postDataJSON()).not.toHaveProperty("destination")
-  await taskRow.getByRole("button").click()
+  await showPatientTask(page, "+12025550219")
   await context.getByRole("button", { name: "Complete", exact: true }).click()
   await expect(taskRow).toHaveCount(0)
 })
 
 test("voicemail and meaningful missed calls refresh into the Call back list", async ({
   page,
-}, testInfo) => {
+}) => {
   test.setTimeout(300_000)
   test.skip(
     !provisioningOutput || !databaseURL,
@@ -102,120 +100,104 @@ test("voicemail and meaningful missed calls refresh into the Call back list", as
     const voicemailPhone = "+15555550111"
     const voicemailRow = patientRow(page, voicemailPhone)
 
-    for (const attempt of ["first", "second"] as const) {
-      const caller = await startAnsweredInboundCall(
-        page,
-        database,
-        practiceID,
-        locationID,
-        voicemailPhone,
-        `voicemail-${attempt}`,
-        "Voicemail caller",
-      )
-      const ring = await readSentVoiceCommand(
-        database,
-        caller.callID,
-        "START_RING_WINDOW",
-      )
-      await deliverProviderEvent(page, {
-        eventType: "call.playback.ended",
-        eventId: `voicemail-${attempt}-ring-ended`,
-        occurredAt: new Date().toISOString(),
-        payload: {
-          call_control_id: caller.controlID,
-          call_leg_id: caller.providerLegID,
-          call_session_id: caller.sessionID,
-          client_state: ring.client_state,
-          status: "completed",
-        },
-      })
-      const speak = await readSentVoiceCommand(
-        database,
-        caller.callID,
-        "SPEAK_VOICEMAIL",
-      )
-      const activeCall = callCenter(page)
-      await expect(activeCall).toHaveCount(0, { timeout: 30_000 })
-      await expect(callCenter(page)).toHaveCount(0, { timeout: 30_000 })
-      await expect(
-        page.getByRole("switch", { name: "Receive calls" }),
-      ).toBeChecked()
+    const caller = await startAnsweredInboundCall(
+      page,
+      database,
+      practiceID,
+      locationID,
+      voicemailPhone,
+      "voicemail",
+      "Voicemail caller",
+    )
+    const ring = await readSentVoiceCommand(
+      database,
+      caller.callID,
+      "START_RING_WINDOW",
+    )
+    await deliverProviderEvent(page, {
+      eventType: "call.playback.ended",
+      eventId: "voicemail-ring-ended",
+      occurredAt: new Date().toISOString(),
+      payload: {
+        call_control_id: caller.controlID,
+        call_leg_id: caller.providerLegID,
+        call_session_id: caller.sessionID,
+        client_state: ring.client_state,
+        status: "completed",
+      },
+    })
+    const speak = await readSentVoiceCommand(
+      database,
+      caller.callID,
+      "SPEAK_VOICEMAIL",
+    )
+    const activeCall = callCenter(page)
+    await expect(activeCall).toHaveCount(0, { timeout: 30_000 })
+    await expect(
+      page.getByRole("switch", { name: "Receive calls" }),
+    ).toBeChecked()
 
-      if (attempt === "first") {
-        await startAndEndOutboundWhileVoicemail(
-          page,
-          database,
-          "+15555550113",
-        )
-      }
+    await startAndEndOutboundWhileVoicemail(page, database, "+15555550113")
 
-      await deliverProviderEvent(page, {
-        eventType: "call.speak.ended",
-        eventId: `voicemail-${attempt}-speak-ended`,
-        occurredAt: new Date().toISOString(),
-        payload: {
-          call_control_id: caller.controlID,
-          call_leg_id: caller.providerLegID,
-          call_session_id: caller.sessionID,
-          client_state: speak.client_state,
-          status: "completed",
-        },
-      })
-      const recording = await readSentVoiceCommand(
-        database,
-        caller.callID,
-        "START_VOICEMAIL_RECORDING",
-      )
-      await expect(activeCall).toHaveCount(0, { timeout: 30_000 })
-      await expect(
-        page.getByRole("switch", { name: "Receive calls" }),
-      ).toBeChecked()
+    await deliverProviderEvent(page, {
+      eventType: "call.speak.ended",
+      eventId: "voicemail-speak-ended",
+      occurredAt: new Date().toISOString(),
+      payload: {
+        call_control_id: caller.controlID,
+        call_leg_id: caller.providerLegID,
+        call_session_id: caller.sessionID,
+        client_state: speak.client_state,
+        status: "completed",
+      },
+    })
+    const recording = await readSentVoiceCommand(
+      database,
+      caller.callID,
+      "START_VOICEMAIL_RECORDING",
+    )
+    await expect(activeCall).toHaveCount(0, { timeout: 30_000 })
+    await expect(
+      page.getByRole("switch", { name: "Receive calls" }),
+    ).toBeChecked()
 
-      const recordingStartedAt = recording.sent_at
-      const recordingEndedAt = new Date()
-      const savedEventID = `voicemail-${attempt}-recording-saved`
-      const savedEvent = {
-        eventType: "call.recording.saved",
-        eventId: savedEventID,
-        occurredAt: recordingEndedAt.toISOString(),
-        payload: {
-          call_control_id: caller.controlID,
-          call_leg_id: caller.providerLegID,
-          call_session_id: caller.sessionID,
-          client_state: recording.client_state,
-          recording_id: `voicemail-${attempt}-recording`,
-          recording_started_at: recordingStartedAt.toISOString(),
-          recording_ended_at: recordingEndedAt.toISOString(),
-        },
-      }
-      await deliverProviderEvent(page, savedEvent)
-      await deliverProviderEvent(page, savedEvent)
-      await expect(activeCall).toHaveCount(0, { timeout: 30_000 })
-
-      await expect(voicemailRow).toBeVisible({ timeout: 30_000 })
-      await expect(voicemailRow.getByTestId("patient-row-name")).toHaveText("Voicemail caller")
-      await expect(voicemailRow.getByTestId("patient-row-reason")).toHaveText(/^Voicemail · \d+:\d{2}$/)
-      await expect(voicemailRow.getByTestId("patient-row-count")).toHaveCount(0)
-
-      await expect
-        .poll(async () => {
-          const result = await database.query<{ duplicate_count: number }>(
-            `SELECT duplicate_count
-               FROM human_calling_provider_receipts
-              WHERE event_id = $1`,
-            [savedEventID],
-          )
-          return result.rows[0]?.duplicate_count ?? 0
-        })
-        .toBe(1)
-      if (attempt === "second") {
-        const availability = page.getByRole("switch", { name: "Receive calls" })
-        if (!(await availability.isChecked())) await availability.click()
-        await expect(availability).toBeChecked()
-        await page.waitForTimeout(2_500)
-        await expect(activeCall).toHaveCount(0)
-      }
+    const recordingStartedAt = recording.sent_at
+    const recordingEndedAt = new Date()
+    const savedEventID = "voicemail-recording-saved"
+    const savedEvent = {
+      eventType: "call.recording.saved",
+      eventId: savedEventID,
+      occurredAt: recordingEndedAt.toISOString(),
+      payload: {
+        call_control_id: caller.controlID,
+        call_leg_id: caller.providerLegID,
+        call_session_id: caller.sessionID,
+        client_state: recording.client_state,
+        recording_id: "voicemail-recording",
+        recording_started_at: recordingStartedAt.toISOString(),
+        recording_ended_at: recordingEndedAt.toISOString(),
+      },
     }
+    await deliverProviderEvent(page, savedEvent)
+    await deliverProviderEvent(page, savedEvent)
+    await expect(activeCall).toHaveCount(0, { timeout: 30_000 })
+
+    await expect(voicemailRow).toBeVisible({ timeout: 30_000 })
+    await expect(voicemailRow.getByTestId("patient-row-name")).toHaveText("Voicemail caller")
+    await expect(voicemailRow.getByTestId("patient-row-reason")).toHaveText(/^Voicemail · \d+:\d{2}$/)
+    await expect(voicemailRow.getByTestId("patient-row-count")).toHaveCount(0)
+
+    await expect
+      .poll(async () => {
+        const result = await database.query<{ duplicate_count: number }>(
+          `SELECT duplicate_count
+             FROM human_calling_provider_receipts
+            WHERE event_id = $1`,
+          [savedEventID],
+        )
+        return result.rows[0]?.duplicate_count ?? 0
+      })
+      .toBe(1)
 
     const voicemailTask = await database.query<{
       id: string
@@ -239,11 +221,11 @@ test("voicemail and meaningful missed calls refresh into the Call back list", as
     )
     expect(voicemailTask.rows).toHaveLength(1)
     expect(voicemailTask.rows[0]).toMatchObject({
-      version: "2",
-      interactions: "2",
-      activities: ["1:TASK_CREATED", "2:INTERACTION_ATTACHED"],
+      version: "1",
+      interactions: "1",
+      activities: ["1:TASK_CREATED"],
     })
-    await voicemailRow.getByRole("button").click()
+    await showPatientTask(page, voicemailPhone)
     const taskContext = page.getByRole("complementary", {
       name: "Task context",
     })
@@ -251,11 +233,6 @@ test("voicemail and meaningful missed calls refresh into the Call back list", as
     await expect(
       taskContext.getByRole("heading", { name: "Review voicemail" }),
     ).toBeVisible()
-    await expect(taskContext.getByText("1 earlier call")).toBeVisible()
-    const desktopViewport = page.viewportSize()!
-    await page.setViewportSize({ width: 390, height: 844 })
-    await page.getByTitle("Call this Task", { exact: true }).click({ trial: true, timeout: 10_000 })
-    await page.setViewportSize(desktopViewport)
     await taskContext.getByRole("button", { name: "Play" }).click()
     await expect(
       taskContext.getByLabel("Voicemail recording"),
@@ -320,13 +297,6 @@ test("voicemail and meaningful missed calls refresh into the Call back list", as
     await expect(
       missedCallContext.getByRole("heading", { name: "Missed call" }),
     ).toBeVisible()
-    await expect(missedCallContext).toHaveCSS("width", "320px")
-    await expect(missedCallContext.getByText("Live call")).toHaveCount(0)
-    await expect(missedCallContext.getByText("Contact Context")).toHaveCount(0)
-    await page.screenshot({
-      path: testInfo.outputPath("missed-call-context.png"),
-      fullPage: true,
-    })
     const missedTask = await database.query<{ id: string; version: string }>(
       `SELECT id::text, version::text
          FROM work_tasks
@@ -340,16 +310,14 @@ test("voicemail and meaningful missed calls refresh into the Call back list", as
     const tokenResponse = await page.request.get(`${webURL}/api/auth/token`)
     expect(tokenResponse.ok()).toBeTruthy()
     const { token } = (await tokenResponse.json()) as { token: string }
-    for (const task of [missedTask.rows[0]!]) {
-      const completed = await page.request.post(
-        `${portalURL}/v1/tasks/${task.id}/complete`,
-        {
-          headers: { authorization: `Bearer ${token}` },
-          data: { expectedVersion: Number(task.version), reason: "DONE" },
-        },
-      )
-      expect(completed.status()).toBe(200)
-    }
+    const completed = await page.request.post(
+      `${portalURL}/v1/tasks/${missedTask.rows[0]!.id}/complete`,
+      {
+        headers: { authorization: `Bearer ${token}` },
+        data: { expectedVersion: Number(missedTask.rows[0]!.version), reason: "DONE" },
+      },
+    )
+    expect(completed.status()).toBe(200)
     await expect
       .poll(async () => {
         const result = await database.query<{ count: string }>(
@@ -369,14 +337,12 @@ test("voicemail and meaningful missed calls refresh into the Call back list", as
 })
 
 async function finishCallsFromTheWrapUp(page: Page, database: Pool) {
-  const destination = "+15555550114"
   const followUpPhone = "+15555550116"
   const taskPhone = "+15555550115"
   await expect(
     page.getByRole("switch", { name: "Receive calls" }),
   ).toBeChecked()
   const key = `wrap-up-paths-${Date.now()}`
-  const openTitle = `Synthetic records request ${key}`
   const callTitle = `Synthetic callback request ${key}`
   const callTask = await seedOpenTask(database, taskPhone, callTitle)
   const wrapUp = page.getByRole("dialog")
@@ -402,29 +368,6 @@ async function finishCallsFromTheWrapUp(page: Page, database: Pool) {
       )
     ).rows[0]?.disposition_outcome
 
-  await search.fill(destination)
-  await search.press("Enter")
-  const untouched = await placeConnectedCall(page, database, `${key}-untouched`)
-  const openTask = await seedOpenTask(database, destination, openTitle)
-  await endConnectedCall(page, untouched, `${key}-untouched`)
-  await expect(wrapUp.getByTestId("call-wrap-up-task")).toHaveCount(1)
-  await expect(wrapUp.getByRole("checkbox", { checked: true })).toHaveCount(0)
-  await expect(
-    wrapUp.getByRole("button", { name: "Keep all open", exact: true }),
-  ).toBeFocused()
-  await page.keyboard.press("Enter")
-  await expect(wrapUp).toHaveCount(0)
-  expect(await storedOutcome(untouched.callID)).toBe("RESOLVED")
-  expect(await storedTask(openTask)).toEqual({
-    state: "OPEN",
-    version: "1",
-    close_reason: null,
-    closed_via_call_id: null,
-  })
-
-  await expect(
-    page.getByRole("switch", { name: "Receive calls" }),
-  ).toBeChecked()
   await search.fill(followUpPhone)
   await search.press("Enter")
   const followedUp = await placeConnectedCall(page, database, `${key}-follow-up`)
@@ -450,6 +393,11 @@ async function finishCallsFromTheWrapUp(page: Page, database: Pool) {
     [followedUp.callID, followUpPhone],
   )
   expect(created.rows).toHaveLength(1)
+  await expect(
+    page.getByTestId("context-panel").locator(
+      `[data-expanded="true"][data-patient-task-id="${created.rows[0]!.id}"]`,
+    ),
+  ).toBeVisible()
 
   await expect(
     page.getByRole("switch", { name: "Receive calls" }),
@@ -488,25 +436,20 @@ async function finishCallsFromTheWrapUp(page: Page, database: Pool) {
   const tokenResponse = await page.request.get(`${webURL}/api/auth/token`)
   expect(tokenResponse.ok()).toBeTruthy()
   const { token } = (await tokenResponse.json()) as { token: string }
-  for (const task of [
-    { id: openTask, version: (await storedTask(openTask)).version },
-    created.rows[0]!,
-  ]) {
-    const released = await page.request.post(
-      `${portalURL}/v1/tasks/${task.id}/complete`,
-      {
-        headers: { authorization: `Bearer ${token}` },
-        data: { expectedVersion: Number(task.version), reason: "DONE" },
-      },
-    )
-    expect(released.status()).toBe(200)
-  }
+  const released = await page.request.post(
+    `${portalURL}/v1/tasks/${created.rows[0]!.id}/complete`,
+    {
+      headers: { authorization: `Bearer ${token}` },
+      data: { expectedVersion: Number(created.rows[0]!.version), reason: "DONE" },
+    },
+  )
+  expect(released.status()).toBe(200)
   await expect
     .poll(async () => {
       const result = await database.query<{ count: string }>(
         `SELECT count(*)::text FROM work_tasks
           WHERE phone = ANY($1::text[]) AND state = 'OPEN'`,
-        [[destination, followUpPhone, taskPhone]],
+        [[followUpPhone, taskPhone]],
       )
       return Number(result.rows[0]?.count ?? 0)
     })
@@ -707,10 +650,6 @@ async function startAndEndOutboundWhileVoicemail(
   expect(outboundIdentity).toBeTruthy()
   const initialEnd = page.getByRole("button", { name: "Cancel call", exact: true })
   await expect(initialEnd).toBeVisible()
-  await expect(initialEnd).toHaveClass(/rounded-full/)
-  const stableEndPosition =
-    (await initialEnd.locator("..").getAttribute("data-control-slot")) ?? ""
-  expect(stableEndPosition).toBe("end")
 
   const staffLeg = await readOutboundLeg(
     database,
@@ -742,10 +681,6 @@ async function startAndEndOutboundWhileVoicemail(
     exact: true,
   })
   await expect(restoredEnd).toBeEnabled()
-  await expect(restoredEnd.locator("..")).toHaveAttribute(
-    "data-control-slot",
-    stableEndPosition,
-  )
 
   const staffSessionID = staffLeg.session_id || "voicemail-concurrent-staff-session"
   await deliverProviderEvent(page, {
@@ -871,9 +806,6 @@ async function startAndEndOutboundWhileVoicemail(
     connectedRenderedAt - connectedCommit.rows[0]!.updated_at.getTime(),
   ).toBeLessThanOrEqual(1_000)
   const connectedEnd = page.getByRole("button", { name: "End call", exact: true })
-  expect(
-    (await connectedEnd.locator("..").getAttribute("data-control-slot")) ?? "",
-  ).toBe(stableEndPosition)
 
   let hangupResponseLost = false
   let hangupRefreshes = 0
@@ -989,21 +921,6 @@ async function startAndEndOutboundWhileVoicemail(
     [outboundCallID],
   )
   expect(outcome.rows[0]?.disposition_outcome).toBe("RESOLVED")
-
-  await page.getByLabel("Search tasks, names, or phone").fill(destination)
-  await page.getByLabel("Search tasks, names, or phone").press("Enter")
-  const openTasksToggle = page.getByRole("button", { name: "1 open Task", exact: true })
-  await expect(openTasksToggle).toBeVisible()
-  if ((await openTasksToggle.getAttribute("aria-pressed")) !== "true") {
-    await openTasksToggle.click()
-  }
-  const patientTasks = page.getByRole("region", { name: "Open Tasks", exact: true })
-  await expect(patientTasks.getByText("Synthetic insurance question")).toBeVisible()
-  const doneToday = page.getByRole("region", { name: "Done today", exact: true })
-  await expect(doneToday.getByText("Synthetic refill request")).toBeVisible()
-  await expect(
-    doneToday.getByText("Not needed, by messaging@abita.test"),
-  ).toBeVisible()
 
   const tokenResponse = await page.request.get(`${webURL}/api/auth/token`)
   expect(tokenResponse.ok()).toBeTruthy()

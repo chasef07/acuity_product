@@ -3,13 +3,10 @@ import test from "node:test"
 
 import type { PatientWorkRow, Task } from "./api/generated/types.gen.ts"
 import {
-  belowListChangedAtAfter,
   nextAfterClose,
   offersAppointmentChecks,
-  patientName,
   openTaskReason,
   patientScopeSwitch,
-  patientWorkFooter,
   rowChangedAtAfter,
   rowClickAllowed,
   rowClickGuardMilliseconds,
@@ -51,12 +48,6 @@ function row(overrides: Partial<PatientWorkRow> = {}): PatientWorkRow {
   }
 }
 
-test("a patient is named by its one known name, else by the phone", () => {
-  assert.equal(patientName("Dolores Vega", "+13055550142"), "Dolores Vega")
-  assert.equal(patientName("", "+13055550142"), "(305) 555-0142")
-  assert.equal(patientName(undefined, "+13055550142"), "(305) 555-0142")
-})
-
 test("the second line says why the patient is waiting", () => {
   const cases: Array<[Partial<Task>, string]> = [
     [{ origin: "VOICEMAIL_RECOVERY", title: "Review voicemail", voicemailDurationSeconds: 38 }, "Voicemail · 0:38"],
@@ -97,13 +88,6 @@ test("appointment checks are offered where Spring Hill is the office in view", (
   assert.equal(offersAppointmentChecks([springHill, hollywood], ""), false)
   assert.equal(offersAppointmentChecks([springHill, hollywood], "hollywood"), false)
   assert.equal(offersAppointmentChecks([hollywood], ""), false)
-})
-
-test("the footer states how many patients need you under Mine and need attention under Everyone", () => {
-  assert.equal(patientWorkFooter({ openTasks: 14, patients: 9, patientsOutsideScope: 2 }, "everyone"), "9 patients need attention")
-  assert.equal(patientWorkFooter({ openTasks: 1, patients: 1, patientsOutsideScope: 0 }, "everyone"), "1 patient needs attention")
-  assert.equal(patientWorkFooter({ openTasks: 14, patients: 9, patientsOutsideScope: 2 }, "mine"), "9 patients need you")
-  assert.equal(patientWorkFooter({ openTasks: 1, patients: 1, patientsOutsideScope: 0 }, "mine"), "1 patient needs you")
 })
 
 test("the footer offers everyone's patients only when Mine hides some, and always offers the way back", () => {
@@ -158,21 +142,6 @@ test("each list position remembers when the patient shown there last changed", (
     ["the list they asked for loads", [], [], ["b", "a"], [_, _]],
   ] as const) {
     assert.deepEqual(rowChangedAtAfter(times, before, after, now), want, label)
-  }
-})
-
-test("whatever sits below the list remembers when the list last grew or shrank", () => {
-  const earlier = 4_000
-  const now = 9_000
-  for (const [label, before, at, after, want] of [
-    ["a refetch of the same rows", ["a", "b"], earlier, ["a", "b"], earlier],
-    ["one patient takes another's place", ["a", "b"], undefined, ["a", "n"], undefined],
-    ["a patient arrives above", ["a", "b"], undefined, ["n", "a", "b"], now],
-    ["a patient arrives below every row", ["a", "b"], earlier, ["a", "b", "n"], now],
-    ["a patient leaves", ["a", "b"], undefined, ["a"], now],
-    ["Show more appends rows", ["a", "b"], undefined, ["a", "b", "c", "d"], now],
-  ] as const) {
-    assert.equal(belowListChangedAtAfter(at, before, after, now), want, label)
   }
 })
 

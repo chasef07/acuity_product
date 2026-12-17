@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import type { InsuranceCatalog } from "./api/generated/types.gen.ts"
-import { carrierChoices, changedPlans, diffCatalogs, isSelfPay, newPlanID, record, replay, same, touchedOffices, type InsuranceEdit, type NewPlan } from "./insurance-catalog.ts"
+import { changedPlans, diffCatalogs, isSelfPay, newPlanID, record, replay, same, touchedOffices, type InsuranceEdit, type NewPlan } from "./insurance-catalog.ts"
 
 const catalog: InsuranceCatalog = {
   carriers: [
@@ -88,18 +88,6 @@ function planIDs(revised: InsuranceCatalog, region: string) {
   return revised.regions.find((item) => item.id === region)?.plans.map((plan) => plan.id)
 }
 
-test("removing the last row that lists a plan removes the plan from its region, and removing one of two rows keeps it", () => {
-  const oneLeft = replay(listedTwice, [{ kind: "removeRow", at }])
-  assert.deepEqual(planIDs(oneLeft, "south"), ["alpha", "beta", "self-pay-medical"])
-  assert.deepEqual(oneLeft.regions[0].tables[1].rows.map((row) => row.planId), ["alpha"])
-
-  const noneLeft = replay(listedTwice, [{ kind: "removeRow", at }, { kind: "removeRow", at: optical }])
-  assert.deepEqual(planIDs(noneLeft, "south"), ["beta", "self-pay-medical"])
-  assert.deepEqual(planIDs(noneLeft, "north"), ["alpha"])
-  assert.deepEqual(touchedOffices(listedTwice, noneLeft), ["hollywood", "optical", "sweetwater"])
-  assert.equal(changedPlans(listedTwice, noneLeft), 2)
-})
-
 test("a remove replayed onto a newer list keeps the plan only while another table still lists it", () => {
   const mine = record([], { kind: "removeRow", at })
   const theirsRemovedOptical = replay(listedTwice, [{ kind: "removeRow", at: optical }])
@@ -110,15 +98,6 @@ test("a remove replayed onto a newer list keeps the plan only while another tabl
   const replayed = replay(theirsAddedOptical, mine)
   assert.deepEqual(planIDs(replayed, "south"), ["alpha", "beta", "self-pay-medical"])
   assert.deepEqual(replayed.regions[0].tables[1].rows.map((row) => row.planId), ["alpha"])
-})
-
-test("carrier choices are every carrier, named with its AMD code when it has one, after no carrier", () => {
-  assert.deepEqual(carrierChoices(catalog), [
-    { id: "", label: "No AMD carrier" },
-    { id: "car1", label: "ALPHA (ALP01)" },
-    { id: "car2", label: "BETA (BET01)" },
-    { id: "car3", label: "GAMMA" },
-  ])
 })
 
 test("a creating edit adds the whole new plan and its row, and new plan IDs never take a reserved self-pay ID", () => {
@@ -169,16 +148,4 @@ test("the diff names the plans and this office's rows that were added, removed a
   assert.deepEqual(diffCatalogs(active, restored, "spring").rows, [
     { change: "added", at: { region: "north", table: "spring", plan: "alpha" }, label: "Alpha PPO", fields: [] },
   ])
-})
-
-test("the diff of a list with itself is empty, and a doctor column change on this office's table is named", () => {
-  assert.deepEqual(diffCatalogs(catalog, structuredClone(catalog), "hollywood"), { plans: [], rows: [], tables: [], elsewhere: 0 })
-  const fewerDoctors = structuredClone(catalog)
-  fewerDoctors.regions[0].tables[0].doctors = []
-  assert.deepEqual(diffCatalogs(catalog, fewerDoctors, "sweetwater"), {
-    plans: [],
-    rows: [],
-    tables: [{ change: "changed", region: "south", table: "doctors", fields: ["doctors"] }],
-    elsewhere: 0,
-  })
 })

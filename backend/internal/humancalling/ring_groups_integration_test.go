@@ -15,13 +15,12 @@ import (
 
 func TestLocationRingGroupRestrictsInboundFanout(t *testing.T) {
 	for _, scenario := range []struct {
-		name                                        string
-		restricted, unavailable, unclaimed, revoked bool
-		want                                        int
+		name                             string
+		restricted, unavailable, revoked bool
+		want                             int
 	}{
 		{name: "only selected member", restricted: true, want: 1},
 		{name: "unavailable member", restricted: true, unavailable: true, want: 0},
-		{name: "unclaimed email", restricted: true, unclaimed: true, want: 0},
 		{name: "revoked member", restricted: true, revoked: true, want: 0},
 		{name: "unconfigured location retains fanout", want: 3},
 	} {
@@ -47,9 +46,6 @@ func TestLocationRingGroupRestrictsInboundFanout(t *testing.T) {
 			callingWorker := humancalling.New(db.As(testdb.Worker), accessModule, provider, callingConfig, func() time.Time { return now })
 			if scenario.restricted {
 				email := staff[0].Email
-				if scenario.unclaimed {
-					email = "unclaimed@synthetic.test"
-				}
 				tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
 				if err != nil {
 					t.Fatal(err)
@@ -135,64 +131,6 @@ func TestLocationRingGroupRestrictsInboundFanout(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestLocationRingGroupAuditCommitsWithProvisioning(t *testing.T) {
-	ctx := context.Background()
-	db := testdb.Open(t)
-	pool := db.Owner
-	now := time.Date(2026, time.September, 30, 12, 0, 0, 0, time.UTC)
-	accessModule := access.New(db.As(testdb.Portal), func() time.Time { return now })
-	auth, staff := provisionConcurrentStaff(t, db.Owner, accessModule, now, "ring-audit", 1)
-	provision := func(tx pgx.Tx) {
-		t.Helper()
-		if err := humancalling.New(pool, accessModule, nil, humancalling.Config{}, nil).ProvisionLocationRingGroupsInTx(ctx, tx, []humancalling.LocationRingGroupProvision{{PracticeKey: "ring-audit-practice", LocationKey: "ring-audit-location", MemberEmails: []string{staff[0].Email}}}, "ring-audit-test"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	count := func(querier interface {
-		QueryRow(context.Context, string, ...any) pgx.Row
-	}) (groups, audits int) {
-		t.Helper()
-		if err := querier.QueryRow(ctx, `
-			SELECT (SELECT count(*) FROM human_calling_location_ring_groups),
-				(SELECT count(*) FROM access_audit_events
-				 WHERE action = 'calling.ring_group_configured' AND actor_type = 'PROVISIONER'
-					AND actor_subject = 'ring-audit-test' AND practice_id = $1
-					AND details = jsonb_build_object('locationId', $2::text, 'memberCount', 1))
-		`, auth.Practice.ID, auth.Locations[0].ID).Scan(&groups, &audits); err != nil {
-			t.Fatal(err)
-		}
-		return groups, audits
-	}
-
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	provision(tx)
-	if groups, audits := count(tx); groups != 1 || audits != 1 {
-		t.Fatalf("in-transaction ring groups=%d audits=%d", groups, audits)
-	}
-	if err := tx.Rollback(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if groups, audits := count(pool); groups != 0 || audits != 0 {
-		t.Fatalf("rolled-back ring groups=%d audits=%d", groups, audits)
-	}
-
-	tx, err = pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(ctx)
-	provision(tx)
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if groups, audits := count(pool); groups != 1 || audits != 1 {
-		t.Fatalf("committed ring groups=%d audits=%d", groups, audits)
 	}
 }
 

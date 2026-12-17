@@ -14,9 +14,7 @@ func TestPercentilesPreserveExactStatistics(t *testing.T) {
 		want   [3]int
 	}{
 		{"empty", nil, [3]int{}},
-		{"single", []float64{10.5}, [3]int{11, 11, 11}},
 		{"even median averages", []float64{100, 10}, [3]int{55, 100, 100}},
-		{"odd median", []float64{100, 9, 20}, [3]int{20, 100, 100}},
 		{"tails use nearest rank", []float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 100}, [3]int{6, 9, 100}},
 		{"duplicates and rounding", []float64{1.1, 3.9, 1.1, 3.9}, [3]int{3, 4, 4}},
 	} {

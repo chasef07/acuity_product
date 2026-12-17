@@ -14,12 +14,15 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: pgvector/pgvector:0.8.5-pg16-bookworm@sha256:1d533553fefe4f12e5d80c7b80622ba0c382abb5758856f52983d8789179f0fb
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
+          # The database is thrown away with the job, so it never needs to survive a crash.
+          POSTGRES_INITDB_ARGS: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           POSTGRES_DB: acuity_test
         ports:
           - 5432:5432
@@ -41,16 +44,28 @@ jobs:
           go-version: "1.27.5"
           cache: false
       # Separate workloads cannot overwrite each other's partial Go caches.
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
+        id: go-cache
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-backend-${{ hashFiles('go.mod', 'go.sum') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-backend-${{ hashFiles('go.mod', 'go.sum', 'backend/**/*.go', 'deploy/*.go') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-backend-
       - run: go test ./backend/... ./deploy -count=1
+      # Only main refreshes the Go cache; pull requests start from it.
+      - uses: actions/cache/save@v5
+        if: github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       NEXT_PUBLIC_PORTAL_API_URL: http://127.0.0.1:18080
       NEXT_PUBLIC_REALTIME_URL: http://127.0.0.1:18081
@@ -79,12 +94,15 @@ jobs:
 
   contracts:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: pgvector/pgvector:0.8.5-pg16-bookworm@sha256:1d533553fefe4f12e5d80c7b80622ba0c382abb5758856f52983d8789179f0fb
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
+          # The database is thrown away with the job, so it never needs to survive a crash.
+          POSTGRES_INITDB_ARGS: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           POSTGRES_DB: acuity_test
         ports:
           - 5432:5432
@@ -103,12 +121,15 @@ jobs:
           go-version: "1.27.5"
           cache: false
       # Separate workloads cannot overwrite each other's partial Go caches.
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
+        id: go-cache
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-contracts-${{ hashFiles('go.mod', 'go.sum') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-contracts-${{ hashFiles('go.mod', 'go.sum', 'backend/**/*.go', 'deploy/*.go') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-contracts-
       - uses: pnpm/action-setup@v4
         with:
           version: "12.15.0"
@@ -138,15 +159,30 @@ jobs:
       - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks 'SA*,U1000,S1*' ./backend/... ./deploy
       - run: go vet ./backend/... ./deploy
       - run: test -z "$(gofmt -l backend deploy)"
+      # Only main refreshes the Go cache; pull requests start from it.
+      - uses: actions/cache/save@v5
+        if: github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   browser:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       postgres:
         image: pgvector/pgvector:0.8.5-pg16-bookworm@sha256:1d533553fefe4f12e5d80c7b80622ba0c382abb5758856f52983d8789179f0fb
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
+          # The database is thrown away with the job, so it never needs to survive a crash.
+          POSTGRES_INITDB_ARGS: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           POSTGRES_DB: acuity_e2e
         ports:
           - 5432:5432
@@ -167,12 +203,15 @@ jobs:
           go-version: "1.27.5"
           cache: false
       # Separate workloads cannot overwrite each other's partial Go caches.
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
+        id: go-cache
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-browser-${{ hashFiles('go.mod', 'go.sum') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-browser-${{ hashFiles('go.mod', 'go.sum', 'backend/**/*.go', 'deploy/*.go') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-browser-
       - uses: pnpm/action-setup@v4
         with:
           version: "12.15.0"
@@ -189,10 +228,22 @@ jobs:
           key: ${{ runner.os }}-next-${{ hashFiles('web/pnpm-lock.yaml') }}-${{ hashFiles('web/src/**', 'web/public/**', 'web/next.config.ts') }}
           restore-keys: |
             ${{ runner.os }}-next-${{ hashFiles('web/pnpm-lock.yaml') }}-
-      - name: Remove unused runner Chrome package sources
-        # Playwright downloads its own Chromium; stale Chrome indexes can break apt update.
-        run: sudo rm -f /etc/apt/sources.list.d/google-chrome*.list /etc/apt/sources.list.d/google-chrome*.sources
-      - run: pnpm playwright install --with-deps chromium
-        timeout-minutes: 10
+      # The runner image already carries the libraries Chromium needs, so this skips apt.
+      - run: pnpm playwright install --only-shell chromium
+        timeout-minutes: 5
         working-directory: web
-      - run: ./scripts/run-e2e.sh
+      - run: ./scripts/run-e2e.sh --shard=${{ matrix.shard }}/2
+      # Only main refreshes the Go cache; pull requests start from it.
+      - uses: actions/cache/save@v5
+        if: github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.go-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-results-${{ matrix.shard }}
+          path: web/test-results
+          retention-days: 7

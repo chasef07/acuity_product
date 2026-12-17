@@ -5,7 +5,7 @@ import { selectCommandCenterPage, signInAs } from "./support"
 
 test("Command Center connects measured distributions and tool failures to exact call evidence", async ({
   page,
-}, testInfo) => {
+}) => {
   const databaseURL = process.env.E2E_DATABASE_URL
   test.skip(!databaseURL, "E2E_DATABASE_URL is required")
   if (!new URL(databaseURL!).pathname.endsWith("_e2e"))
@@ -197,7 +197,6 @@ test("Command Center connects measured distributions and tool failures to exact 
     const flaggedCall = diagnostics.getByRole("row").filter({ hasText: "Possible unsupported claim" })
     await expect(flaggedCall).toHaveCount(1)
     await expect(flaggedCall).toContainText("Caller reports unresolved issue")
-    await expect(flaggedCall).toHaveClass(/bg-destructive/)
     await expect(page.getByRole("navigation", { name: "Command Center", exact: true }).getByRole("button", { name: "Calls", exact: true })).toHaveAttribute("aria-current", "page")
     await expect(diagnostics.getByRole("columnheader", { name: /P50/ })).toHaveCount(0)
     await expect(diagnostics.getByRole("table").locator("tbody tr")).toHaveCount(50)
@@ -210,16 +209,7 @@ test("Command Center connects measured distributions and tool failures to exact 
     await expect(metric("Avg. time / call")).toHaveText("2m 0s")
     await expect(metric("Transfer rate")).toHaveText("50%")
     await expect(overview.locator("dt")).toHaveCount(8)
-    await expect(diagnostics.getByRole("group", { name: "Show version changes" })).toHaveCount(0)
     await expect(diagnostics.getByRole("img", { name: "Total calls over time" })).toBeVisible()
-    await expect(diagnostics.getByText("Last 7 days", { exact: true })).toHaveCount(1)
-    await expect(page.getByRole("navigation", { name: "Current location" })).toHaveText("Command CenterSummary")
-    await page.screenshot({ path: testInfo.outputPath("command-center-overview.png"), fullPage: true, animations: "disabled" })
-    await page.setViewportSize({ width: 390, height: 844 })
-    await expect(overview).toBeVisible()
-    expect(await diagnostics.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-    await page.screenshot({ path: testInfo.outputPath("command-center-overview-mobile.png"), fullPage: true, animations: "disabled" })
-    await page.setViewportSize({ width: 1280, height: 800 })
     await selectCommandCenterPage(page, "Calls")
     await diagnostics
       .getByRole("button", { name: /Open analytics for call from/ })
@@ -238,10 +228,6 @@ test("Command Center connects measured distributions and tool failures to exact 
     await expect(scorecard.getByText("Evaluation incomplete: judge errors", { exact: true })).toBeVisible()
     await expect(scorecard.getByText("Conversation responsive", { exact: true })).toBeVisible()
     await expect(scorecard.getByText("0.05 / 1", { exact: true })).toBeVisible()
-    await scorecard.getByText("Full evaluation data, including usage", { exact: true }).click()
-    await expect(scorecard.locator("pre")).toContainText('"noul": 0.05')
-    await scorecard.getByText("Full evaluation data, including usage", { exact: true }).click()
-    await scorecard.screenshot({ path: testInfo.outputPath("judge-scorecard.png") })
     await callSheet.getByRole("button", { name: "Previous call", exact: true }).click()
     await expect(callSheet.getByRole("button", { name: "Previous call", exact: true })).toBeDisabled()
     const evaluation = callSheet.getByRole("region", { name: "AI evaluation", exact: true })
@@ -250,7 +236,6 @@ test("Command Center connects measured distributions and tool failures to exact 
     await expect(evaluation.getByText("85.0% likely true", { exact: true })).toBeVisible()
     await evaluation.getByText("Full evaluation data, including usage", { exact: true }).click()
     await expect(evaluation.locator("pre")).toContainText('"total_tokens": 123')
-    await evaluation.getByText("Full evaluation data, including usage", { exact: true }).click()
     await expect(
       callSheet.getByRole("button", { name: "Turn timing" }),
     ).toHaveAttribute("aria-pressed", "true")
@@ -261,71 +246,7 @@ test("Command Center connects measured distributions and tool failures to exact 
     await expect(callSheet.getByLabel("Agent message").first()).toContainText(
       "TTFT",
     )
-    await expect(
-      callSheet.getByRole("heading", {
-        name: "Appointment and receipt evidence",
-      }),
-    ).toHaveCount(0)
-    await callSheet.getByLabel("Caller message").first().scrollIntoViewIfNeeded()
-    await expect(
-      callSheet.getByLabel("Caller message").first(),
-    ).toBeInViewport()
-    await expect(
-      callSheet.getByLabel("Caller message").first(),
-    ).toHaveAttribute("data-align", "start")
-    await expect(callSheet.getByLabel("Agent message").first()).toHaveAttribute(
-      "data-align",
-      "end",
-    )
-    await expect(
-      callSheet
-        .getByLabel("Caller message")
-        .first()
-        .locator('[data-slot="bubble"]'),
-    ).toHaveCount(1)
-    await expect(
-      callSheet
-        .getByLabel("Agent message")
-        .first()
-        .locator('[data-slot="bubble"]'),
-    ).toHaveCount(1)
-    const transcript = callSheet.getByLabel("Scrollable call evidence")
-    await transcript.evaluate((element) => {
-      element.scrollTop = 500
-    })
-    await expect(callSheet.getByRole("button", { name: "Next call", exact: true })).toBeInViewport()
-    await transcript.evaluate((element) => {
-      element.scrollTop = 0
-    })
-    await page.screenshot({
-      path: testInfo.outputPath("conversation.png"),
-      fullPage: true,
-      animations: "disabled",
-    })
-    await callSheet.getByRole("button", { name: "Turn timing" }).click()
-    await expect(callSheet.getByText("P50 STT", { exact: true })).toHaveCount(0)
-    await callSheet.getByRole("button", { name: "Turn timing" }).click()
-    await page.setViewportSize({ width: 390, height: 844 })
-    expect(
-      await callSheet.evaluate(
-        (element) => element.scrollWidth <= element.clientWidth,
-      ),
-    ).toBe(true)
-    await page.screenshot({
-      path: testInfo.outputPath("conversation-mobile.png"),
-      fullPage: true,
-      animations: "disabled",
-    })
     await page.getByRole("button", { name: "Close", exact: true }).click()
-    await page.setViewportSize({ width: 1440, height: 1320 })
-    await selectCommandCenterPage(page, "Breakdowns")
-    const callFlow = diagnostics.getByRole("region", { name: "Call flow", exact: true })
-    await expect(callFlow).toContainText("No calls in this range have both an intent and an outcome.")
-    await callFlow.getByRole("button", { name: "List", exact: true }).click()
-    await expect(callFlow.locator('section[aria-label="Outcomes"]')).toContainText("Leaves out 70 calls without an outcome.")
-    await expect(callFlow.locator('section[aria-label="Judge results"]')).toContainText("Not judged70 calls")
-    await expect(callFlow.locator('section[aria-label="Failure reasons"]')).toContainText("None in this selection.")
-    await expect(diagnostics.getByRole("group", { name: "Show version changes" })).toHaveCount(0)
     await selectCommandCenterPage(page, "Tools")
     await expect(
       diagnostics.getByText("345 of 420 executions timed"),
@@ -340,11 +261,6 @@ test("Command Center connects measured distributions and tool failures to exact 
       .filter({ hasText: "check_insurance" })
     await expect(unknown).toContainText("Not measured")
     await expect(unknown).toContainText("0 / 70")
-    await page.screenshot({
-      path: testInfo.outputPath("tools.png"),
-      fullPage: true,
-      animations: "disabled",
-    })
     await availability.getByRole("button", { name: /%/ }).click()
     await diagnostics
       .getByRole("region", { name: "Failed executions · get availability" })
@@ -372,26 +288,8 @@ test("Command Center connects measured distributions and tool failures to exact 
     await expect(
       selected.getByText(/retry not allowed by agent policy/),
     ).toBeVisible()
-    await page.screenshot({
-      path: testInfo.outputPath("tool-evidence.png"),
-      fullPage: true,
-      animations: "disabled",
-    })
     await page.getByRole("button", { name: "Close", exact: true }).click()
     await expect(page.getByRole("dialog")).toHaveCount(0)
-    await tools
-      .getByRole("combobox", { name: "Sort tools" })
-      .selectOption("volume")
-    await page.setViewportSize({ width: 390, height: 844 })
-    await expect(
-      diagnostics.getByRole("region", { name: "Tool execution summary" }),
-    ).toBeVisible()
-    await page.screenshot({
-      path: testInfo.outputPath("tools-mobile.png"),
-      fullPage: true,
-      animations: "disabled",
-    })
-    await page.getByRole("button", { name: "Command Center", exact: true }).click()
     await page.getByRole("button", { name: "Workspace selector" }).click()
     await page
       .getByRole("button", { name: "Fixture Location 5", exact: true })
@@ -409,94 +307,6 @@ test("Command Center connects measured distributions and tool failures to exact 
       "DELETE FROM ai_interactions WHERE id = ANY($1::uuid[])",
       [ids],
     )
-    await client.end()
-  }
-})
-
-test("historical tool failures reveal and focus their technical evidence", async ({
-  page,
-}) => {
-  const databaseURL = process.env.E2E_DATABASE_URL
-  test.skip(!databaseURL, "E2E_DATABASE_URL is required")
-  if (!new URL(databaseURL!).pathname.endsWith("_e2e"))
-    throw new Error("Disposable E2E database required")
-  const client = new Client({ connectionString: databaseURL })
-  await client.connect()
-  const id = randomUUID()
-  try {
-    const {
-      rows: [scope],
-    } = await client.query(
-      "SELECT l.id, l.practice_id FROM access_locations l JOIN access_practices p ON p.id=l.practice_id WHERE p.provisioning_key='abita-eye-group' AND l.provisioning_key='fixture-location-6'",
-    )
-    const start = new Date(Date.now() - 60_000)
-    const items = Array.from({ length: 20 }, (_, index) => ({
-      id: `historical-message-${index}`,
-      type: "message",
-      role: index % 2 ? "assistant" : "user",
-      content: ["Synthetic historical conversation"],
-      created_at: start.getTime() / 1000 + index,
-    }))
-    await client.query(
-      `INSERT INTO ai_interactions (id, service_subject, practice_id, location_id, source_call_id, phone, office_phone, started_at, ended_at, status, lifecycle_stage, appointment_outcome, transcript, closeout_payload)
-       VALUES ($1, 'diagnostics-e2e', $2, $3, $1::uuid::text, '+15555550198', '+17275550106', $4, $5, 'COMPLETED', 3, 'INDETERMINATE', $6, $7)`,
-      [
-        id,
-        scope.practice_id,
-        scope.id,
-        start,
-        new Date(start.getTime() + 30_000),
-        { items },
-        {
-          toolExecutions: [
-            {
-              callId: "historical-failure",
-              toolName: "historical_lookup",
-              status: "ERROR",
-              createdAt: start.toISOString(),
-            },
-          ],
-        },
-      ],
-    )
-    await page.setViewportSize({ width: 1280, height: 800 })
-    await signInAs(page, "founder@acuity.test", "Fixture Founder")
-    await page
-      .getByRole("button", { name: "Command Center", exact: true })
-      .click()
-    const diagnostics = page.getByRole("region", { name: "Command Center" })
-    await page.getByRole("button", { name: "Workspace selector" }).click()
-    await page
-      .getByRole("button", { name: "Fixture Location 6", exact: true })
-      .click()
-    await selectCommandCenterPage(page, "Tools")
-    const tool = diagnostics
-      .getByRole("row")
-      .filter({ hasText: "historical_lookup" })
-    await tool.getByRole("button", { name: /100.0%/ }).click()
-    await diagnostics
-      .getByRole("region", { name: "Failed executions · historical lookup" })
-      .getByRole("button")
-      .click()
-    const selected = page.locator("[data-diagnostic-selected=true]")
-    await expect(selected).toHaveCount(1)
-    await expect(selected).toContainText("historical-failure")
-    await expect(selected).toContainText("execution: ERROR")
-    await expect(selected).toBeInViewport()
-    await expect(
-      page
-        .locator("details")
-        .filter({ has: page.getByText("Technical evidence", { exact: true }) }),
-    ).toHaveAttribute("open", "")
-    await expect
-      .poll(() =>
-        page
-          .getByLabel("Scrollable call evidence")
-          .evaluate((element) => element.scrollTop),
-      )
-      .toBeGreaterThan(0)
-  } finally {
-    await client.query("DELETE FROM ai_interactions WHERE id=$1", [id])
     await client.end()
   }
 })

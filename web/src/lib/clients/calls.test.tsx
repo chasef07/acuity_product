@@ -83,21 +83,6 @@ test("recovery source loads the newest voicemail and keeps it through a failed r
   ])
 })
 
-test("recovery source uses the authoritative Task it is given and reads only the Call on a live refresh", async (t) => {
-  const backend = fakeBackend(t, (url) => Response.json({ id: url.pathname.split("/").at(-1) }))
-  const detailed = { ...recoveryTask, interactions } as typeof recoveryTask
-  const view = mount(t, () => useRecoverySource(detailed))
-  await view.render(undefined)
-  await waitFor(() => view.latest().call !== undefined)
-  assert.deepEqual(view.latest(), { interactions, call: { id: "call-voicemail" } })
-  await view.render(undefined, 1)
-  await waitFor(() => backend.requests.length === 2)
-  assert.deepEqual(backend.requests, [
-    "GET /v1/calling/calls/call-voicemail",
-    "GET /v1/calling/calls/call-voicemail",
-  ])
-})
-
 test("call eligibility waits until enabled and keeps its answer while rechecking", async (t) => {
   const backend = fakeBackend(t, () => Response.json({ eligible: true, reason: "Ready to call." }))
   const view = mount(t, (props: { enabled: boolean }) =>

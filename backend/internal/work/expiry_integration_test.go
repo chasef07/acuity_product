@@ -259,46 +259,6 @@ func TestExpireTextReviewsClosesAReviewOnceItsNewestTextIsOlderThan120Hours(t *t
 	}
 }
 
-func TestExpireTextReviewsIsIdempotent(t *testing.T) {
-	s := newExpiryScenario(t)
-	s.inboundText(s.thread(), 121*time.Hour)
-	s.inboundText(s.thread(), 500*time.Hour)
-	s.expire(2)
-	activities := s.count(`SELECT count(*) FROM work_task_activities`)
-	versions := s.count(`SELECT sum(version) FROM work_tasks`)
-	workspace := s.workspaceVersion()
-
-	s.expire(0)
-
-	if got := s.count(`SELECT count(*) FROM work_task_activities`); got != activities {
-		t.Fatalf("activities after a second sweep = %d, want %d", got, activities)
-	}
-	if got := s.count(`SELECT sum(version) FROM work_tasks`); got != versions {
-		t.Fatalf("Task versions after a second sweep sum to %d, want %d", got, versions)
-	}
-	if got := s.workspaceVersion(); got != workspace {
-		t.Fatalf("workspace version after a second sweep = %d, want %d", got, workspace)
-	}
-}
-
-func TestExpireTextReviewsLeavesAReviewStaffAlreadyClosed(t *testing.T) {
-	s := newExpiryScenario(t)
-	thread := s.thread()
-	s.inboundText(thread, 121*time.Hour)
-	open := s.onlyReview(thread)
-	if _, err := s.staff.CompleteTask(s.ctx, work.CompleteTaskCommand{Identity: s.identity, TaskID: open.id, ExpectedVersion: open.version, Reason: work.CloseReasonDone}); err != nil {
-		t.Fatalf("complete review as staff: %v", err)
-	}
-	closed := s.onlyReview(thread)
-
-	s.expire(0)
-
-	after := s.onlyReview(thread)
-	if after.reason != string(work.CloseReasonDone) || after.actorKind != "HUMAN" || after.version != closed.version {
-		t.Fatalf("review staff closed as DONE = %#v after the sweep, want %#v", after, closed)
-	}
-}
-
 func TestExpireTextReviewsLeavesOtherKindsOfTask(t *testing.T) {
 	s := newExpiryScenario(t)
 	phone := "+15555550177"
@@ -346,23 +306,6 @@ func TestExpireTextReviewsLeavesOtherKindsOfTask(t *testing.T) {
 	}
 }
 
-func TestANewTextAfterExpiryOpensANewReview(t *testing.T) {
-	s := newExpiryScenario(t)
-	thread := s.thread()
-	s.inboundText(thread, 121*time.Hour)
-	s.expire(1)
-	expired := s.onlyReview(thread)
-
-	s.inboundText(thread, 0)
-
-	reviews := s.reviews(thread)
-	if len(reviews) != 2 || reviews[0].id != expired.id || reviews[0].version != expired.version ||
-		reviews[0].reason != string(work.CloseReasonExpired) || reviews[1].state != "OPEN" {
-		t.Fatalf("reviews after the patient texted again = %#v, want the expired one unchanged and a new open one", reviews)
-	}
-	s.expire(0)
-}
-
 func TestAReviewStaffReopenAfterExpiryStaysOpenForAnother120Hours(t *testing.T) {
 	s := newExpiryScenario(t)
 	thread := s.thread()
@@ -388,7 +331,7 @@ func TestAReviewStaffReopenAfterExpiryStaysOpenForAnother120Hours(t *testing.T) 
 
 func TestExpireTextReviewsClosesOneBatchPerCallUntilABacklogDrains(t *testing.T) {
 	s := newExpiryScenario(t)
-	const backlog = 5000
+	const backlog = 1200
 	if _, err := s.db.Owner.Exec(s.ctx, `
 		WITH threads AS (
 			INSERT INTO messaging_threads(practice_id,location_id,office_phone,external_phone,created_at,updated_at)

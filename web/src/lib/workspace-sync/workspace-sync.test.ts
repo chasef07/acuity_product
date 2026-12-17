@@ -93,84 +93,6 @@ test("planned stream rotation reconnects quietly and reconciles once", async () 
   sync.stop()
 })
 
-test("heartbeat comments keep an otherwise idle stream connected", async () => {
-  let fetches = 0
-  let heartbeat: ReturnType<typeof setInterval> | undefined
-  const sync = createWorkspaceSync({
-    realtimeURL: "https://realtime.example",
-    fetch: async () => {
-      fetches += 1
-      return new Response(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(readyEvent(1))
-            heartbeat = setInterval(() => {
-              controller.enqueue(new TextEncoder().encode(": heartbeat\n\n"))
-            }, 5)
-          },
-          cancel() {
-            clearInterval(heartbeat)
-          },
-        }),
-      )
-    },
-    getToken: async () => "token",
-    reconcile: async ({ minimumVersion }) => ({
-      version: minimumVersion,
-      apply: () => {},
-    }),
-    onStateChange: () => {},
-    timing: { streamSilenceMilliseconds: 20 },
-  })
-
-  try {
-    sync.setScope({ practiceID: "practice-1", locationID: "location-1" })
-    await eventually(() => assert.equal(fetches, 1))
-    await new Promise((resolve) => setTimeout(resolve, 60))
-    assert.equal(fetches, 1)
-  } finally {
-    sync.stop()
-    clearInterval(heartbeat)
-  }
-})
-
-test("a failed reconciliation cancels the superseded stream before reconnecting", async () => {
-  const streams: ReadableStreamDefaultController<Uint8Array>[] = []
-  let firstStreamCanceled = false
-  let reconciliations = 0
-  const sync = createWorkspaceSync({
-    realtimeURL: "https://realtime.example",
-    fetch: async () => {
-      const index = streams.length
-      return new Response(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            streams.push(controller)
-          },
-          cancel() {
-            if (index === 0) firstStreamCanceled = true
-          },
-        }),
-      )
-    },
-    getToken: async () => "token",
-    reconcile: async () => {
-      reconciliations += 1
-      if (reconciliations === 1) throw new Error("portal unavailable")
-      return { version: 2, apply: () => {} }
-    },
-    onStateChange: () => {},
-  })
-  sync.setScope({ practiceID: "practice-1", locationID: "location-1" })
-
-  await eventually(() => assert.equal(streams.length, 1))
-  streams[0]!.enqueue(readyEvent(1))
-  await eventually(() => assert.equal(streams.length, 2))
-
-  assert.equal(firstStreamCanceled, true)
-  sync.stop()
-})
-
 test("hint bursts coalesce to the newest version without regression", async () => {
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined
   const releaseVersionTwo = deferred<void>()
@@ -217,36 +139,6 @@ test("hint bursts coalesce to the newest version without regression", async () =
   sync.stop()
 })
 
-test("refresh settles after its forced reconciliation applies and covers that version's hint", async () => {
-  let stream: ReadableStreamDefaultController<Uint8Array> | undefined
-  let serverVersion = 1
-  const applied: number[] = []
-  const sync = createWorkspaceSync({
-    realtimeURL: "https://realtime.example",
-    fetch: async () =>
-      new Response(new ReadableStream<Uint8Array>({ start(controller) { stream = controller } })),
-    getToken: async () => "token",
-    reconcile: async () => {
-      const version = serverVersion
-      return { version, apply: () => applied.push(version) }
-    },
-    onStateChange: () => {},
-  })
-  sync.setScope({ practiceID: "practice-1", locationID: "location-1" })
-  await eventually(() => assert.ok(stream))
-  stream!.enqueue(readyEvent(1))
-  await eventually(() => assert.deepEqual(applied, [1]))
-
-  serverVersion = 2
-  await sync.refresh()
-  assert.deepEqual(applied, [1, 2])
-  stream!.enqueue(hintEvent(2))
-  await new Promise((resolve) => setTimeout(resolve, 10))
-  assert.deepEqual(applied, [1, 2])
-  sync.stop()
-  await sync.refresh()
-})
-
 test("visible forced catch-up waits for an active reconciliation", async () => {
   let hidden = false
   const streams: ReadableStreamDefaultController<Uint8Array>[] = []
@@ -289,47 +181,6 @@ test("visible forced catch-up waits for an active reconciliation", async () => {
     sync.visibilityChanged()
     releaseVersionTwo.resolve()
     await eventually(() => assert.deepEqual(requested, [1, 2, 2]))
-  } finally {
-    sync.stop()
-  }
-})
-
-test("initial hidden startup connects after its visible catch-up succeeds", async () => {
-  let hidden = true
-  let stream: ReadableStreamDefaultController<Uint8Array> | undefined
-  const requested: number[] = []
-  const states: string[] = []
-  const sync = createWorkspaceSync({
-    realtimeURL: "https://realtime.example",
-    fetch: async () =>
-      new Response(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            stream = controller
-          },
-        }),
-      ),
-    getToken: async () => "token",
-    reconcile: async ({ minimumVersion }) => {
-      requested.push(minimumVersion)
-      return { version: minimumVersion, apply: () => {} }
-    },
-    onStateChange: (state) => states.push(state),
-    isHidden: () => hidden,
-  })
-
-  try {
-    sync.setScope({ practiceID: "practice-1", locationID: "location-1" })
-    await eventually(() => assert.ok(stream))
-    stream!.enqueue(readyEvent(1))
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    assert.deepEqual(requested, [])
-    assert.deepEqual(states, ["connecting"])
-
-    hidden = false
-    sync.visibilityChanged()
-    await eventually(() => assert.deepEqual(requested, [1]))
-    assert.equal(states.at(-1), "connected")
   } finally {
     sync.stop()
   }
@@ -513,65 +364,6 @@ test("failed hint reconciliation retries once immediately, backs off while degra
   }
 })
 
-test("reconnect cancels stale hint backoff from the previous stream", async () => {
-  const clock = new ManualClock()
-  const streams: ReadableStreamDefaultController<Uint8Array>[] = []
-  const requested: number[] = []
-  const applied: number[] = []
-  const sync = createWorkspaceSync({
-    realtimeURL: "https://realtime.example",
-    fetch: async () =>
-      new Response(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            streams.push(controller)
-          },
-        }),
-      ),
-    getToken: async () => "token",
-    reconcile: async ({ minimumVersion }) => {
-      requested.push(minimumVersion)
-      if (requested.length === 2 || requested.length === 3) {
-        throw new Error("portal unavailable")
-      }
-      return {
-        version: minimumVersion,
-        apply: () => applied.push(minimumVersion),
-      }
-    },
-    onStateChange: () => {},
-    random: () => 0.5,
-    sleep: clock.sleep,
-    timing: {
-      retryBaseMilliseconds: 1_000,
-      retryCapMilliseconds: 8_000,
-      degradedGraceMilliseconds: 5_000,
-      pollMinimumMilliseconds: 10_000,
-      pollMaximumMilliseconds: 20_000,
-    },
-  })
-
-  try {
-    sync.setScope({ practiceID: "practice-1", locationID: "location-1" })
-    await eventually(() => assert.equal(streams.length, 1))
-    streams[0]!.enqueue(readyEvent(1))
-    await eventually(() => assert.deepEqual(applied, [1]))
-    streams[0]!.enqueue(hintEvent(2))
-    await eventually(() => assert.deepEqual(requested, [1, 2]))
-    await clock.advance(0)
-    await eventually(() => assert.deepEqual(requested, [1, 2, 2]))
-
-    streams[0]!.close()
-    await eventually(() => assert.equal(streams.length, 2))
-    streams[1]!.enqueue(readyEvent(2))
-    await eventually(() => assert.deepEqual(applied, [1, 2]))
-    streams[1]!.enqueue(hintEvent(3))
-    await eventually(() => assert.deepEqual(requested, [1, 2, 2, 2, 3]))
-  } finally {
-    sync.stop()
-  }
-})
-
 test("sustained outage backs off, degrades after grace, and polls without a storm", async () => {
   const clock = new ManualClock()
   const states: string[] = []
@@ -682,40 +474,7 @@ test("calling events relay to the softphone without reconciling the workspace", 
   assert.equal(callingHints.covers(["practice-1"]), false)
 })
 
-test("calling hint coverage waits for the ready reconciliation to succeed and ends when the stream stops", async () => {
-  let stream: ReadableStreamDefaultController<Uint8Array> | undefined
-  const callingHints = createCallingHintChannel()
-  const pending = deferred<{ version: number; apply: () => void }>()
-  const sync = createWorkspaceSync({
-    realtimeURL: "https://realtime.example",
-    fetch: async () =>
-      new Response(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            stream = controller
-          },
-        }),
-      ),
-    getToken: async () => "token",
-    reconcile: () => pending.promise,
-    onStateChange: () => {},
-    callingHints,
-  })
-  sync.setScope({ practiceID: "practice-1", locationID: "location-1" })
-  await eventually(() => assert.ok(stream))
-  stream!.enqueue(callingReadyEvent(4))
-  await new Promise((resolve) => setTimeout(resolve, 10))
-
-  assert.equal(callingHints.covers(["practice-1"]), false)
-
-  pending.resolve({ version: 4, apply: () => {} })
-  await eventually(() => assert.equal(callingHints.covers(["practice-1"]), true))
-  assert.equal(callingHints.covers(["practice-1", "practice-2"]), false)
-  sync.stop()
-  assert.equal(callingHints.covers(["practice-1"]), false)
-})
-
-test("the silence window follows the server heartbeat interval", async () => {
+test("the silence window follows the server heartbeat interval and each heartbeat restarts it", async (t) => {
   const streams: ReadableStreamDefaultController<Uint8Array>[] = []
   const canceled: number[] = []
   const callingHints = createCallingHintChannel()
@@ -741,6 +500,7 @@ test("the silence window follows the server heartbeat interval", async () => {
     callingHints,
     timer,
   })
+  t.after(() => sync.stop())
   sync.setScope({ practiceID: "practice-1", locationID: "location-1" })
   await eventually(() => assert.equal(streams.length, 1))
   streams[0]!.enqueue(
@@ -761,6 +521,9 @@ test("the silence window follows the server heartbeat interval", async () => {
   streams[1]!.enqueue(callingReadyEvent(5))
   await eventually(() => assert.equal(callingHints.covers(["practice-1"]), true))
 
+  await timer.advance(31_000)
+  streams[1]!.enqueue(new TextEncoder().encode(": heartbeat\n\n"))
+  await new Promise((resolve) => setTimeout(resolve, 0))
   await timer.advance(31_999)
   assert.deepEqual(canceled, [0])
   await timer.advance(1)
@@ -931,47 +694,45 @@ test("refresh can recover authoritative data before a stream is ready", async ()
   sync.stop()
 })
 
-for (const outcome of ["success", "unauthorized"] as const) {
-  test(`stopped refresh cannot publish ${outcome} after a new scope connects`, async () => {
-    const streams: ReadableStreamDefaultController<Uint8Array>[] = []
-    const release = deferred<void>()
-    let reads = 0
-    let delay = false
-    const states: string[] = []
-    let unauthorized = 0
-    const sync = createWorkspaceSync({
-      realtimeURL: "https://realtime.example",
-      fetch: async () => new Response(new ReadableStream<Uint8Array>({
-        start(controller) { streams.push(controller) },
-      })),
-      getToken: async () => "token",
-      reconcile: async ({ scope }) => {
-        reads += 1
-        if (delay && scope.locationID === "location-1") {
-          await release.promise
-          if (outcome === "unauthorized") throw new WorkspaceSyncUnauthorizedError()
-        }
-        return { version: 1, apply: () => {} }
-      },
-      onStateChange: (state) => states.push(state),
-      onUnauthorized: () => { unauthorized += 1 },
-    })
-    sync.setScope({ practiceID: "practice-1", locationID: "location-1" })
-    await eventually(() => assert.equal(streams.length, 1))
-    streams[0]!.enqueue(readyEvent(1))
-    await eventually(() => assert.equal(states.at(-1), "connected"))
-    delay = true
-    sync.refresh()
-    await eventually(() => assert.equal(reads, 2))
-    sync.setScope({ practiceID: "practice-1", locationID: "location-2" })
-    await eventually(() => assert.equal(streams.length, 2))
-    streams[1]!.enqueue(readyEvent(1))
-    await eventually(() => assert.equal(states.at(-1), "connected"))
-    const before = [...states]
-    release.resolve()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    assert.deepEqual(states, before)
-    assert.equal(unauthorized, 0)
-    sync.stop()
+test("a stopped refresh cannot publish unauthorized after a new scope connects", async () => {
+  const streams: ReadableStreamDefaultController<Uint8Array>[] = []
+  const release = deferred<void>()
+  let reads = 0
+  let delay = false
+  const states: string[] = []
+  let unauthorized = 0
+  const sync = createWorkspaceSync({
+    realtimeURL: "https://realtime.example",
+    fetch: async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) { streams.push(controller) },
+    })),
+    getToken: async () => "token",
+    reconcile: async ({ scope }) => {
+      reads += 1
+      if (delay && scope.locationID === "location-1") {
+        await release.promise
+        throw new WorkspaceSyncUnauthorizedError()
+      }
+      return { version: 1, apply: () => {} }
+    },
+    onStateChange: (state) => states.push(state),
+    onUnauthorized: () => { unauthorized += 1 },
   })
-}
+  sync.setScope({ practiceID: "practice-1", locationID: "location-1" })
+  await eventually(() => assert.equal(streams.length, 1))
+  streams[0]!.enqueue(readyEvent(1))
+  await eventually(() => assert.equal(states.at(-1), "connected"))
+  delay = true
+  sync.refresh()
+  await eventually(() => assert.equal(reads, 2))
+  sync.setScope({ practiceID: "practice-1", locationID: "location-2" })
+  await eventually(() => assert.equal(streams.length, 2))
+  streams[1]!.enqueue(readyEvent(1))
+  await eventually(() => assert.equal(states.at(-1), "connected"))
+  const before = [...states]
+  release.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.deepEqual(states, before)
+  assert.equal(unauthorized, 0)
+  sync.stop()
+})

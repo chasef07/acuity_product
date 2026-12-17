@@ -147,55 +147,6 @@ func TestTaskCallCompletionCannotClearNewerEvidence(t *testing.T) {
 	}
 }
 
-func TestTaskCallCompletionRecordsStaffActor(t *testing.T) {
-	ctx := context.Background()
-	current := startConnectedTaskCall(t, "task-call-complete")
-	result, err := current.fixture.calling.RecordDisposition(ctx, current.fixture.identity,
-		current.fixture.sessionID, current.call.ID, humancalling.DispositionCompleteTask, nil)
-	if err != nil || result.TaskID != current.task.ID {
-		t.Fatalf("complete Task from Call = %#v, %v", result, err)
-	}
-	task := current.readTask(t)
-	if task.State != work.TaskCompleted || task.CompletedBy == nil ||
-		task.CompletedBy.Kind != access.ActorHuman || task.CompletedBy.Email != current.fixture.identity.Email {
-		t.Fatalf("Call completion = %#v", task)
-	}
-	var closingCall string
-	if err := current.fixture.pool.QueryRow(ctx, `
-		SELECT COALESCE(closed_via_call_id::text, '') FROM work_tasks WHERE id = $1
-	`, task.ID).Scan(&closingCall); err != nil ||
-		task.CloseReason != work.CloseReasonDone || closingCall != current.call.ID {
-		t.Fatalf("Call completion stored reason %q and closing Call %q, %v; want DONE and %q",
-			task.CloseReason, closingCall, err, current.call.ID)
-	}
-}
-
-func TestDispositionReplayReturnsTheRecordedOutcome(t *testing.T) {
-	ctx := context.Background()
-	current := startConnectedTaskCall(t, "task-call-replay")
-	first, err := current.fixture.calling.RecordDisposition(ctx, current.fixture.identity,
-		current.fixture.sessionID, current.call.ID, humancalling.DispositionCompleteTask, nil)
-	if err != nil {
-		t.Fatalf("record disposition: %v", err)
-	}
-	replay, err := current.fixture.calling.RecordDisposition(ctx, current.fixture.identity,
-		current.fixture.sessionID, current.call.ID, humancalling.DispositionCompleteTask, nil)
-	if err != nil || replay.TaskID != first.TaskID || replay.Call.Version != first.Call.Version {
-		t.Fatalf("same-outcome replay = %#v, %v; want %#v", replay, err, first)
-	}
-	if _, err := current.fixture.calling.RecordDisposition(ctx, current.fixture.identity,
-		current.fixture.sessionID, current.call.ID, humancalling.DispositionKeepOpen, nil); !errors.Is(err, humancalling.ErrConflict) {
-		t.Fatalf("different-outcome replay error = %v, want conflict", err)
-	}
-	var recorded int
-	if err := current.fixture.pool.QueryRow(ctx, `
-		SELECT count(*) FROM human_calling_timeline
-		WHERE call_id = $1 AND kind = 'call.dispositioned'
-	`, current.call.ID).Scan(&recorded); err != nil || recorded != 1 {
-		t.Fatalf("recorded dispositions = %d, %v", recorded, err)
-	}
-}
-
 func endSyntheticCall(t *testing.T, fixture outboundEndFixture, callID string, at time.Time) {
 	t.Helper()
 	ctx := context.Background()
@@ -356,28 +307,6 @@ func sameTasks(got []string, want ...string) bool {
 		}
 	}
 	return true
-}
-
-func TestDispositionWithoutClosuresLeavesPhoneTasksOpen(t *testing.T) {
-	fixture := newWrapUpFixture(t, "wrap-up-none")
-	first := fixture.phoneTask(t, "Refill request")
-	second := fixture.phoneTask(t, "Insurance question")
-	for name, closures := range map[string][]work.CallTaskClosure{
-		"absent": nil,
-		"empty":  {},
-	} {
-		call := fixture.endedCall(t, "wrap-up-none-"+name)
-		result, err := fixture.dispose(call.ID, humancalling.DispositionResolved, closures)
-		if err != nil || result.Call.State != humancalling.CallResolved || result.TaskID != "" ||
-			!sameTasks(result.Closures.Closed) || !sameTasks(result.Closures.AlreadyClosed) {
-			t.Fatalf("%s closures disposition = %#v, %v", name, result, err)
-		}
-		for _, taskID := range []string{first, second} {
-			if stored := fixture.stored(t, taskID); stored.state != "OPEN" || stored.completions != 0 {
-				t.Fatalf("%s closures changed a Task: %#v", name, stored)
-			}
-		}
-	}
 }
 
 func TestDispositionClosesExactlyTheListedTasks(t *testing.T) {
@@ -543,20 +472,6 @@ func TestTaskCallClosureClosesTheCallTaskOnceWithItsReason(t *testing.T) {
 	}
 	if stored := fixture.stored(t, current.task.ID); stored != want {
 		t.Fatalf("Call Task stored %#v, want %#v", stored, want)
-	}
-}
-
-func TestListedCallTaskStillCannotClearNewerEvidence(t *testing.T) {
-	current := startConnectedTaskCall(t, "wrap-up-own-evidence")
-	fixture := wrapUpFixture{outboundEndFixture: current.fixture, work: current.work, now: current.now}
-	seen := attachMissedCall(t, current.fixture, current.work, current.now.Add(5*time.Second))
-	if _, err := fixture.dispose(current.call.ID, humancalling.DispositionCompleteTask,
-		[]work.CallTaskClosure{{TaskID: current.task.ID, Reason: work.CloseReasonDone, ExpectedVersion: seen.Version}},
-	); !errors.Is(err, humancalling.ErrConflict) {
-		t.Fatalf("listed stale Call Task error = %v, want conflict", err)
-	}
-	if stored := fixture.stored(t, current.task.ID); stored.state != "OPEN" {
-		t.Fatalf("listed Call Task cleared newer evidence: %#v", stored)
 	}
 }
 

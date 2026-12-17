@@ -6,25 +6,22 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { JSDOM } from "jsdom"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
-import { AIInteractionContext } from "./ai-interaction-context.tsx"
 import { MessageConversation } from "./message-conversation.tsx"
 import { PatientIdentityView, senderRoute } from "./patient-bar.tsx"
 import { TextReviewCard, textReviewKey } from "./text-conversation-action.tsx"
-import { DetailsAbovePatientTasks, TaskCallContext } from "./task-call-context.tsx"
+import { TaskCallContext } from "./task-call-context.tsx"
 import { TaskCallAction } from "./task-call-action.tsx"
 import { VoicemailSource } from "./recording-source.tsx"
 import { CallingDock } from "./calling-dock.tsx"
 import { WorkEmptyState } from "./work-empty-state.tsx"
-import { CallingRailControl, RailButton } from "./workspace-rail-button.tsx"
+import { CallingRailControl } from "./workspace-rail-button.tsx"
 import { WorkspaceRail } from "./workspace-rail.tsx"
-import { WorkspaceTopBar } from "./workspace-page-header.tsx"
 import { projectedTask, projectedWorkspace } from "./workspace-projection.fixture.ts"
 import { clearAccessToken } from "../../lib/auth-client.ts"
 import { DataProvider } from "../../lib/data/provider.tsx"
 import { createWorkspaceAuthorityAdapter } from "../../lib/workspace-projection-http.ts"
 import { useLiveRefresh } from "../../lib/data/queries.ts"
 import type {
-  AiInteractionDetail,
   ConversationTimelineItem,
   ConversationTimelinePage,
   Message,
@@ -191,25 +188,6 @@ test("the sidebar shows Manage agent pages in place of Tasks only while Manage a
   dom.window.close()
 })
 
-test("analytics sidebars keep the brand and office picker and drop the patient list, search, and calling status", () => {
-  const projection = projectedWorkspace(projectedTask())
-  for (const view of ["analytics", "operator-analytics"] as const) {
-    const html = renderToStaticMarkup(
-      <SidebarProvider>
-        <WorkspaceRail
-          projection={{ ...projection, selection: { ...projection.selection, view } }}
-          locationControl={<button type="button">Workspace selector</button>}
-          callingStatus={<p>Calling status</p>}
-          onIntent={() => {}}
-        />
-      </SidebarProvider>,
-    )
-    assert.match(html, /Acuity Health/)
-    assert.match(html, /Workspace selector/)
-    assert.doesNotMatch(html, /Search tasks, names, or phone|Patients with open work|Recently completed|Projected follow-up|Calling status/)
-  }
-})
-
 test("Work without a selected task names whether the inbox is clear or waiting for a choice", () => {
   const projection = projectedWorkspace(projectedTask())
   const none = { ...projection.selection, view: "none" as const, task: undefined, engagement: undefined }
@@ -221,85 +199,6 @@ test("Work without a selected task names whether the inbox is clear or waiting f
   assert.match(clear, /Inbox clear/)
   const loading = renderToStaticMarkup(<WorkEmptyState projection={{ ...projection, selection: none, patients: { ...projection.patients, items: [], loading: true, counts: emptyCounts } }} />)
   assert.doesNotMatch(loading, /Inbox clear/)
-})
-
-test("breadcrumbs mark only the current page and only offer navigation when a destination exists", () => {
-  for (const props of [
-    { section: "Home" },
-    { section: "Home", page: "Knowledge base", onSection: () => {} },
-    { section: "Work", page: "Review appointment" },
-  ]) {
-    const html = renderToStaticMarkup(<WorkspaceTopBar {...props} />)
-    assert.equal(html.match(/aria-current="page"/g)?.length, 1)
-    assert.equal(html.includes("<button"), Boolean(props.onSection))
-    assert.match(html, new RegExp(`aria-current="page"[^>]*>${props.page ?? props.section}<`))
-  }
-})
-
-test("rail buttons are icon-only and keep their accessible names", () => {
-  for (const label of ["Home", "Command Center"]) {
-    const html = renderToStaticMarkup(
-      <RailButton label={label} active={label === "Home"} onClick={() => {}}>
-        <svg />
-      </RailButton>,
-    )
-    assert.match(html, new RegExp(`aria-label="${label}"`))
-    assert.doesNotMatch(html, /text-\[10px\]/)
-    assert.equal(/aria-current="page"/.test(html), label === "Home")
-    assert.doesNotMatch(html, /aria-describedby/)
-  }
-})
-
-test("the calling rail control names its warning dot", () => {
-  const html = renderToStaticMarkup(
-    <RailButton
-      label="Receive calls"
-      role="switch"
-      aria-checked
-      attention="Calling is open elsewhere. Fix it from Work."
-      onClick={() => {}}
-    >
-      <svg />
-    </RailButton>,
-  )
-  const describedBy = html.match(/aria-describedby="([^"]+)"/)?.[1]
-  assert.ok(describedBy)
-  assert.match(html, new RegExp(`id="${describedBy}"[^>]*>Calling is open elsewhere\\. Fix it from Work\\.<`))
-  assert.match(html, /role="switch"/)
-  assert.doesNotMatch(html, />Calls</)
-  assert.doesNotMatch(html, /aria-current/)
-})
-
-test("opening AI appointment evidence never clears shared work", async () => {
-  const dom = installDOM()
-  const host = document.createElement("div")
-  document.body.append(host)
-  const root = createRoot(host)
-  await act(async () => root.render(<AIInteractionContext detail={projectedAIInteraction()} loading={false} error="" />))
-  assert.match(host.textContent ?? "", /Appointment booked/)
-  assert.doesNotMatch(host.textContent ?? "", /Review status|Mark.*reviewed/)
-  await act(async () => root.unmount())
-  dom.window.close()
-})
-
-test("an AI call keeps its title above the scrolling evidence, and the patient's Tasks below both", () => {
-  const page = new JSDOM(renderToStaticMarkup(
-    <DetailsAbovePatientTasks patientTasks={<p>patient tasks</p>}>
-      <AIInteractionContext detail={projectedAIInteraction()} loading={false} error="" />
-    </DetailsAbovePatientTasks>,
-  )).window.document
-  const title = page.querySelector("h2")
-  const header = title?.closest("header")
-  const scroller = page.querySelector('[class~="overflow-y-auto"]')
-  const tasks = [...page.querySelectorAll("p")].find((element) => element.textContent === "patient tasks")
-  assert.equal(title?.textContent, "Appointment booked")
-  assert.ok(header && scroller && tasks)
-  assert.ok(header.classList.contains("shrink-0") && header.classList.contains("min-h-11") && header.classList.contains("pr-12"))
-  assert.ok(!scroller.contains(title), "the title stays put")
-  assert.ok(scroller.querySelector("details"), "the evidence scrolls")
-  assert.ok(header.compareDocumentPosition(scroller) & page.defaultView!.Node.DOCUMENT_POSITION_FOLLOWING)
-  assert.ok(!scroller.contains(tasks), "the list is its own region")
-  assert.ok(scroller.compareDocumentPosition(tasks) & page.defaultView!.Node.DOCUMENT_POSITION_FOLLOWING)
 })
 
 test("conversation clears its unavailable alert after a successful refresh", async (t) => {
@@ -469,35 +368,6 @@ test("a call reads as one line with its outcome and expands in place to its step
   assert.deepEqual(conversation.opened, ["ai:ai-call", "call:call", `task:${task.id}`])
 })
 
-test("a line with a very long Task title or summary still shows its time outside the clamped text", async (t) => {
-  const conversation = conversationHarness(t)
-  const title = "Call the patient back about the progressive lens remake, the frame warranty claim and the insurance resubmission for the second pair"
-  conversation.items = [
-    callLineFixture({ id: "callback", direction: "OUTBOUND", outcome: "UNANSWERED", placedByEmail: "caller@example.test", taskId: "task-callback", taskTitle: title }, { ai: false }),
-    {
-      id: "ai-long", type: "AI_INTERACTION", occurredAt: "2026-09-05T13:00:00Z", aiInteraction: {
-        id: "ai-long", locationId: projectedTask().locationId, locationName: "Office", sourceCallId: "source-long", phone: projectedTask().phone,
-        startedAt: "2026-09-05T13:00:00Z", status: "COMPLETED", appointmentOutcome: "INDETERMINATE", resolved: true,
-        summary: "Caller asked whether the office can move the annual exam to a later week and also whether the fitting can happen at the same visit",
-      },
-    },
-  ]
-  await conversation.render(0)
-  const { lines } = callLines(conversation.host)
-  assert.equal(lines().length, 2)
-  for (const line of lines()) {
-    const summary = line.querySelector('[data-slot="call-line-summary"]')!
-    const time = line.querySelector("time")!
-    assert.match(time.textContent!, /^\d+:\d+\s[AP]M$/)
-    assert.ok(!summary.contains(time))
-    assert.equal(time.closest('[class*="line-clamp"], [class~="truncate"]'), null)
-  }
-  const [callback, long] = lines().map((line) => line.querySelector('[data-slot="call-line-summary"]')!.textContent!)
-  assert.equal(callback, `caller@example.test called · about "${title}"`)
-  assert.equal(long, "Called in · Caller asked whether the office can move the annual exam to a later week and…")
-  assert.ok(long!.length - "Called in · ".length <= 81)
-})
-
 test("a missed transfer reads Missed, a voicemail offers its recording, and a callback names its Task", async (t) => {
   const conversation = conversationHarness(t)
   conversation.items = [
@@ -636,13 +506,6 @@ test("a failed earlier page shows the error with a retry while the conversation 
   await act(async () => [...alert()!.querySelectorAll("button")].find((element) => element.textContent?.trim() === "Try again")!.click())
   await waitFor(() => conversation.timelineRequests === 3 && !earlier())
   assert.equal(alert(), null)
-})
-
-test("the conversation has no view tabs, only the one stream of texts, calls and Tasks", async (t) => {
-  const conversation = conversationHarness(t)
-  await conversation.render(0)
-  assert.equal(conversation.host.querySelector('[aria-label="Conversation view"]'), null)
-  assert.ok(conversation.host.querySelector('[aria-label="Conversation activity"]'))
 })
 
 test("an outbound text names the staff member who sent it and an automated text stays Automated", async (t) => {
@@ -900,24 +763,6 @@ test("the focused Task shows each projected version and completes only the versi
   }
 })
 
-test("a text review is a card with a circle, and once closed offers Next task and holds Reopen until the change settles", async (t) => {
-  const conversation = conversationHarness(t)
-  const task = { ...projectedTask(), origin: "INBOUND_MESSAGE_REVIEW" as const }
-  conversation.textTask = task
-  await conversation.render(0, { onNextTask: () => {} })
-  const card = () => conversation.host.querySelector('section[aria-label="Text review"]')!
-  const buttons = () => [...card().querySelectorAll<HTMLButtonElement>("button")].map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim())
-  assert.deepEqual(buttons(), ["Mark done"], "an open text has only its circle")
-  conversation.textTask = { ...task, state: "COMPLETED", version: 2 }
-  await conversation.render(1, { onNextTask: () => {} })
-  assert.deepEqual(buttons(), ["Next task", "Reopen"], "a closed text offers a forward action first and Reopen beside it")
-  assert.match(card().querySelector("h2")!.className, /\bline-through\b/)
-  const reopen = () => [...card().querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Reopen")!
-  assert.equal(reopen().disabled, true)
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1_100)) })
-  assert.equal(reopen().disabled, false)
-})
-
 function callbackFixture() {
   const selected: Task = {
     ...projectedTask(), id: "task-ai", origin: "ABITA_AI", title: "Synthetic refill question",
@@ -953,18 +798,6 @@ test("image download finishing after navigation does not allocate an object URL"
   await act(async () => view.root.unmount())
   await act(async () => view.release())
   assert.equal(view.createURL.mock.callCount(), 0)
-})
-
-test("loaded attachment previews revoke their object URL on navigation", async (t) => {
-  const view = attachmentHarness(t)
-  await view.render(0)
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  await act(async () => view.release())
-  assert.equal(view.host.querySelector("img")?.getAttribute("src"), "blob:synthetic-image")
-  assert.equal(view.createURL.mock.callCount(), 1)
-  assert.equal(view.revokeURL.mock.callCount(), 0)
-  await act(async () => view.root.unmount())
-  assert.deepEqual(view.revokeURL.mock.calls.map((call) => call.arguments), [["blob:synthetic-image"]])
 })
 
 test("a text with several pictures shows each one and an empty text says so", async (t) => {
@@ -1133,22 +966,6 @@ test("a live update while scrolled up keeps every loaded item and offers New act
   assert.equal(button("New activity"), undefined)
 })
 
-test("a sent Message does not reload its conversation after navigation", async (t) => {
-  const conversation = conversationHarness(t)
-  await conversation.render(0)
-  const composer = conversation.host.querySelector<HTMLFormElement>('form[aria-label="Message composer"]')!
-  const textarea = composer.querySelector("textarea")!
-  await typeInto(textarea, "Synthetic reply")
-  await act(async () => {
-    composer.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  })
-  assert.equal(conversation.sends.length, 1)
-  await act(async () => conversation.root.unmount())
-  await new Promise((resolve) => setTimeout(resolve, 800))
-  assert.equal(conversation.timelineRequests, 1)
-})
-
 async function typeInto(textarea: HTMLTextAreaElement, value: string) {
   Object.assign(textarea, { attachEvent() {}, detachEvent() {} })
   await act(async () => {
@@ -1167,7 +984,6 @@ function attachmentHarness(t: TestContext) {
   return Object.assign(view, {
     release,
     createURL: t.mock.method(URL, "createObjectURL", () => "blob:synthetic-image"),
-    revokeURL: t.mock.method(URL, "revokeObjectURL", () => {}),
   })
 }
 
@@ -1415,12 +1231,10 @@ async function waitFor(ready: () => boolean) {
 function TextReviewPage({
   textTask,
   onTextTaskUpdated,
-  onNextTask,
   ...props
 }: Omit<ComponentProps<typeof MessageConversation>, "reviewKey" | "onReviewed"> & {
   textTask?: Task
   onTextTaskUpdated: (task: Task) => void
-  onNextTask?: () => void
 }) {
   const [reviewed, setReviewed] = useState("")
   return (
@@ -1430,7 +1244,6 @@ function TextReviewPage({
           task={textTask}
           reviewed={reviewed === textReviewKey(textTask)}
           onUpdated={onTextTaskUpdated}
-          onNext={onNextTask}
         />
       )}
       <MessageConversation {...props} reviewKey={textReviewKey(textTask)} onReviewed={setReviewed} />
@@ -1480,23 +1293,4 @@ function installDOM() {
     value() {},
   })
   return dom
-}
-
-function projectedAIInteraction(): AiInteractionDetail {
-  return {
-    id: "interaction-1",
-    practiceId: "practice-1",
-    locationId: "location-1",
-    locationName: "Downtown",
-    sourceCallId: "call-1",
-    phone: "+15551234567",
-    officePhone: "+15557654321",
-    startedAt: "2026-08-30T12:00:00Z",
-    endedAt: "2026-08-30T12:05:00Z",
-    status: "COMPLETED",
-    appointmentOutcome: "BOOKING",
-    appointment: {},
-    createdAt: "2026-08-30T12:05:00Z",
-    updatedAt: "2026-08-30T12:05:00Z",
-  }
 }

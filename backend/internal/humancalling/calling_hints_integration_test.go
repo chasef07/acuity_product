@@ -3,10 +3,10 @@ package humancalling_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
+	"github.com/chasef07/acuity_product/backend/internal/testdb"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -67,19 +67,7 @@ func listenForHints(t *testing.T, pool *pgxpool.Pool) *pgx.Conn {
 
 func drainHints(t *testing.T, connection *pgx.Conn) []*pgconn.Notification {
 	t.Helper()
-	var notifications []*pgconn.Notification
-	for {
-		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-		notification, err := connection.WaitForNotification(ctx)
-		cancel()
-		if errors.Is(err, context.DeadlineExceeded) || (err != nil && ctx.Err() != nil) {
-			return notifications
-		}
-		if err != nil {
-			t.Fatalf("wait for hint: %v", err)
-		}
-		notifications = append(notifications, notification)
-	}
+	return testdb.DrainNotifications(t, connection, "acuity_calling_hints")
 }
 
 func callingHintsFor(

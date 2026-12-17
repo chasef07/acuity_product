@@ -296,6 +296,7 @@ func TestPatientWorkListsEveryOpenTaskUnderExactlyOnePatient(t *testing.T) {
 		appointed  = "+17275550107"
 		shared     = "+17275550108"
 	)
+	started := f.at
 	offices := []string{"north", "south"}
 	tops := map[work.TaskOrigin]string{}
 	for index, origin := range everyTaskOrigin {
@@ -339,6 +340,8 @@ func TestPatientWorkListsEveryOpenTaskUnderExactlyOnePatient(t *testing.T) {
 	}
 	if row := patientRow(t, everyone, everything); row.OpenCount != len(everyTaskOrigin) || row.DisplayName != "Dolores Reyes" || row.HighPriority {
 		t.Fatalf("patient with every origin = %+v, want %d open, the one readable name, not high priority", row, len(everyTaskOrigin))
+	} else if want := started.Add(time.Minute); !row.WaitingSince.Equal(want) {
+		t.Fatalf("waiting since = %v, want the oldest open request %v", row.WaitingSince, want)
 	}
 	if row := patientRow(t, everyone, shared); row.DisplayName != "" || row.OpenCount != 2 {
 		t.Fatalf("shared phone = %+v, want no name when two are known", row)
@@ -375,6 +378,9 @@ func TestPatientWorkListsEveryOpenTaskUnderExactlyOnePatient(t *testing.T) {
 	callBack := f.query(workspace.QueryPatientWorkCommand{Identity: reader, Scope: workspace.PatientWorkEveryone, Filter: workspace.PatientWorkCallBack})
 	if row := patientRow(t, callBack, voicemail); row.Top.VoicemailDurationSeconds != 38 || row.Top.Origin != work.TaskOriginVoicemail {
 		t.Fatalf("voicemail row = %+v, want a 38 second voicemail", row)
+	}
+	if row, want := patientRow(t, callBack, everything), started.Add(4*time.Minute); !row.WaitingSince.Equal(want) {
+		t.Fatalf("Call back waiting since = %v, want the oldest call back %v", row.WaitingSince, want)
 	}
 	if row := patientRow(t, callBack, missed); row.Top.VoicemailDurationSeconds != 0 || row.Top.Origin != work.TaskOriginMissedCall {
 		t.Fatalf("missed call row = %+v, want no voicemail length", row)
@@ -430,6 +436,8 @@ func TestPatientWorkMineShowsOwnedSharedAndUnownedWork(t *testing.T) {
 	f.own("north", "local", "optical")
 	f.own("north", "elsewhere", "referrals")
 	f.own("north", "owner", "appointments")
+	f.own("north", "pending", "documentation")
+	f.own("north", "operator", "documentation")
 	const (
 		owned       = "+17275550201"
 		lapsed      = "+17275550202"
@@ -509,7 +517,7 @@ func TestPatientWorkMineShowsOwnedSharedAndUnownedWork(t *testing.T) {
 	}
 }
 
-func TestPatientWorkSearchesAndPagesWithoutGapsOrDuplicates(t *testing.T) {
+func TestPatientWorkSearchesAndPagesTiedActivityWithoutGapsOrDuplicates(t *testing.T) {
 	f := newPatientWorkFixture(t)
 	reader := f.activate("reader")
 	want := []string{}
@@ -522,6 +530,7 @@ func TestPatientWorkSearchesAndPagesWithoutGapsOrDuplicates(t *testing.T) {
 		if index == 4 {
 			task.callerName = "Dolores Reyes"
 		}
+		task.tied = index%2 == 1
 		f.open(task)
 		want = append(want, phone)
 	}
@@ -567,47 +576,5 @@ func TestPatientWorkSearchesAndPagesWithoutGapsOrDuplicates(t *testing.T) {
 	}
 	if page := f.query(workspace.QueryPatientWorkCommand{Identity: reader, Scope: workspace.PatientWorkEveryone, Search: "nobody by this name"}); len(page.Rows) != 0 || page.Counts.All != 0 {
 		t.Fatalf("search without a match = %v", patientPhones(page))
-	}
-}
-
-func TestPatientWorkWaitingSinceIsTheOldestOpenRequestInView(t *testing.T) {
-	f := newPatientWorkFixture(t)
-	reader := f.activate("reader")
-	const phone = "+17275550131"
-	request := f.open(patientTask{origin: work.TaskOriginAbitaAI, office: "north", phone: phone, category: "insurance", callerName: "Dolores Reyes"})
-	voicemail := f.open(patientTask{origin: work.TaskOriginVoicemail, office: "north", phone: phone, voicemail: 1000})
-	oldest := time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC)
-	backdate, err := f.db.Owner.Begin(f.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = backdate.Rollback(f.ctx) }()
-	if _, err := backdate.Exec(f.ctx, `SET LOCAL session_replication_role = replica`); err != nil {
-		t.Fatal(err)
-	}
-	for id, at := range map[string]time.Time{request: oldest, voicemail: oldest.Add(2 * time.Hour)} {
-		if _, err := backdate.Exec(f.ctx, `UPDATE work_tasks SET created_at=$2, updated_at=$2 WHERE id=$1`, id, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := backdate.Commit(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	waiting := func(filter workspace.PatientWorkFilter) time.Time {
-		t.Helper()
-		page := f.query(workspace.QueryPatientWorkCommand{Identity: reader, Scope: workspace.PatientWorkEveryone, Filter: filter})
-		for _, row := range page.Rows {
-			if row.Phone == phone {
-				return row.WaitingSince
-			}
-		}
-		t.Fatalf("%s not listed under %s", phone, filter)
-		return time.Time{}
-	}
-	if got := waiting(workspace.PatientWorkAll); !got.Equal(oldest) {
-		t.Fatalf("waiting since = %v, want the oldest open request %v", got, oldest)
-	}
-	if got := waiting(workspace.PatientWorkCallBack); !got.Equal(oldest.Add(2 * time.Hour)) {
-		t.Fatalf("Call back waiting since = %v, want the oldest call back %v", got, oldest.Add(2*time.Hour))
 	}
 }

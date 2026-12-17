@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import test from "node:test"
+import test, { type TestContext } from "node:test"
 
 import { clearAccessToken, getAccessTokenResult } from "./auth-client.ts"
 
@@ -69,7 +69,8 @@ test("a transient refresh failure keeps using an unexpired access token", async 
   }
 })
 
-test("initial token acquisition retries one transient failure", async () => {
+test("initial token acquisition retries one transient failure", async (t) => {
+  skipRetryDelay(t)
   const originalFetch = globalThis.fetch
   const token = tokenWithExpiration(4_102_444_800, "retried")
   let requests = 0
@@ -86,14 +87,10 @@ test("initial token acquisition retries one transient failure", async () => {
   clearAccessToken()
 
   try {
-    const firstCaller = getAccessTokenResult()
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    assert.equal(requests, 1)
-    const staggeredCaller = getAccessTokenResult()
-    assert.deepEqual(await Promise.all([firstCaller, staggeredCaller]), [
-      authenticated(token),
-      authenticated(token),
-    ])
+    assert.deepEqual(
+      await Promise.all([getAccessTokenResult(), getAccessTokenResult()]),
+      [authenticated(token), authenticated(token)],
+    )
     assert.equal(requests, 2)
   } finally {
     clearAccessToken()
@@ -101,7 +98,8 @@ test("initial token acquisition retries one transient failure", async () => {
   }
 })
 
-test("transient token failures are not reported as authentication loss", async () => {
+test("transient token failures are not reported as authentication loss", async (t) => {
+  skipRetryDelay(t)
   const originalFetch = globalThis.fetch
 
   try {
@@ -142,6 +140,10 @@ test("rejected token sessions are reported as authentication loss", async () => 
     globalThis.fetch = originalFetch
   }
 })
+
+function skipRetryDelay(t: TestContext) {
+  t.mock.method(globalThis, "setTimeout", (resume: () => void) => setImmediate(resume))
+}
 
 function authenticated(token: string) {
   return { status: "authenticated", token }

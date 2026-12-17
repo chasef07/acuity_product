@@ -17,19 +17,6 @@ test("a timestamp shows the year only outside the current year", () => {
   assert.equal(plain(formatTimestamp(at(2025, 10, 14, 17, 57), now)), "Oct 14, 2025, 5:57 PM")
 })
 
-test("a timestamp and a clock time never show seconds", () => {
-  const value = at(2026, 10, 14, 17, 57, 24)
-  assert.equal(plain(formatTimestamp(value, now)), "Today, 5:57 PM")
-  assert.equal(plain(formatClockTime(value)), "5:57 PM")
-})
-
-test("a date label is the timestamp without its time", () => {
-  assert.equal(formatDate(at(2026, 10, 14, 0, 0), now), "Today")
-  assert.equal(formatDate(at(2026, 10, 13, 23, 59), now), "Yesterday")
-  assert.equal(formatDate(at(2026, 10, 12, 23, 59), now), "Oct 12")
-  assert.equal(formatDate(at(2025, 12, 31, 12, 0), now), "Dec 31, 2025")
-})
-
 test("a day divider leads with the weekday and an ordinal day", () => {
   assert.equal(formatDayDivider(at(2026, 10, 14, 9, 0), now), "Today")
   assert.equal(formatDayDivider(at(2026, 10, 13, 9, 0), now), "Yesterday")

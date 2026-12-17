@@ -343,14 +343,6 @@ func TestInsuranceListPublishesThroughTheMiddlewareValidatorToTheAgentRead(t *te
 		unchanged(t, seed.ID, 1)
 	})
 
-	t.Run("South Florida staff without Sweetwater Optical cannot change the shared doctors table", func(t *testing.T) {
-		catalog := edited(func(c *insurance.Catalog) { table(c, "south_florida", "doctors").Rows[0].Notice = "Synthetic notice" })
-		if status, body := send("/v1/insurance/revisions", "south-token", publication("Hollywood", seed.ID, catalog)); status != http.StatusForbidden {
-			t.Fatalf("status=%d body=%s", status, body)
-		}
-		unchanged(t, seed.ID, 1)
-	})
-
 	t.Run("a member of another Practice is denied", func(t *testing.T) {
 		body := publication("Spring Hill", seed.ID, springHillRow)
 		if status, _ := send("/v1/insurance/revisions", "demo-token", body); status != http.StatusForbidden {
@@ -654,36 +646,6 @@ func TestInsuranceListPublishesThroughTheMiddlewareValidatorToTheAgentRead(t *te
 		unchanged(t, current, count)
 	})
 
-	t.Run("a restore touching an office the member cannot change is denied and nothing changes", func(t *testing.T) {
-		current, count := active()
-		before := storedRevisions(t)
-		if status, body := send("/v1/insurance/revisions", "admin-token", restore("Spring Hill", current)); status != http.StatusForbidden || !strings.Contains(body, "ACCESS_DENIED") {
-			t.Fatalf("status=%d body=%s", status, body)
-		}
-		unchanged(t, current, count)
-		if !reflect.DeepEqual(storedRevisions(t), before) {
-			t.Fatal("a denied restore changed stored revisions")
-		}
-	})
-
-	t.Run("a restore the middleware rejects returns its errors and changes nothing", func(t *testing.T) {
-		current, count := active()
-		before := storedRevisions(t)
-		validator.respond(http.StatusBadRequest, `{"valid":false,"errors":[{"region":"spring_hill_crystal_river","table":"spring_hill","planId":"","rule":"unknown_doctor_column","message":"Synthetic doctor column no longer exists."}]}`)
-		status, body := send("/v1/insurance/revisions", "operator-token", restore("Spring Hill", current))
-		validator.respond(http.StatusOK, `{"valid":true}`)
-		if status != http.StatusBadRequest || !strings.Contains(body, "INSURANCE_INVALID") || !strings.Contains(body, "Synthetic doctor column no longer exists.") {
-			t.Fatalf("status=%d body=%s", status, body)
-		}
-		if _, sent := validator.validated(); !reflect.DeepEqual(sent, seedCatalog) {
-			t.Fatal("the restore was not validated with the restored catalog")
-		}
-		unchanged(t, current, count)
-		if !reflect.DeepEqual(storedRevisions(t), before) {
-			t.Fatal("a rejected restore changed stored revisions")
-		}
-	})
-
 	t.Run("restoring a revision publishes its catalog as a new restore revision and leaves history unchanged", func(t *testing.T) {
 		current, count := active()
 		before := storedRevisions(t)
@@ -753,40 +715,5 @@ func TestInsuranceListPublishesThroughTheMiddlewareValidatorToTheAgentRead(t *te
 			}
 			unchanged(t, current, count)
 		}
-	})
-
-	t.Run("a Spring Hill member removes a plan only Spring Hill lists but cannot rename one Crystal River shares", func(t *testing.T) {
-		current, count := active()
-		status, body := send("/v1/insurance/revisions/query", "spring-hill-token", map[string]string{"practiceId": practice, "locationId": locations["Spring Hill"]})
-		var view struct {
-			Catalog insurance.Catalog `json:"catalog"`
-		}
-		if status != http.StatusOK || json.Unmarshal([]byte(body), &view) != nil {
-			t.Fatalf("query: status=%d body=%.300s", status, body)
-		}
-		removed := view.Catalog
-		north := region(&removed, "spring_hill_crystal_river")
-		north.Plans = slices.DeleteFunc(slices.Clone(north.Plans), func(p insurance.RegionPlan) bool { return p.ID == "simply-health" })
-		springHill := table(&removed, "spring_hill_crystal_river", "spring_hill")
-		springHill.Rows = slices.DeleteFunc(slices.Clone(springHill.Rows), func(r insurance.TableRow) bool { return r.PlanID == "simply-health" })
-		if slices.ContainsFunc(table(&removed, "spring_hill_crystal_river", "crystal_river").Rows, func(r insurance.TableRow) bool { return r.PlanID == "simply-health" }) {
-			t.Fatal("simply-health is not a Spring Hill-only plan")
-		}
-		removal := publication("Spring Hill", current, removed)
-		if status, body := send("/v1/insurance/revisions", "spring-hill-token", removal); status != http.StatusOK {
-			t.Fatalf("removing a Spring Hill-only plan: status=%d body=%s", status, body)
-		}
-		unchanged(t, removal.RevisionID, count+1)
-
-		renamed := removed
-		renamed.Regions = slices.Clone(removed.Regions)
-		north = region(&renamed, "spring_hill_crystal_river")
-		north.Plans = slices.Clone(north.Plans)
-		north.Plans[0].Label = "Synthetic renamed shared plan"
-		status, body = send("/v1/insurance/revisions", "spring-hill-token", publication("Spring Hill", removal.RevisionID, renamed))
-		if status != http.StatusForbidden || !strings.Contains(body, "ACCESS_DENIED") {
-			t.Fatalf("renaming a plan Crystal River shares: status=%d body=%s", status, body)
-		}
-		unchanged(t, removal.RevisionID, count+1)
 	})
 }

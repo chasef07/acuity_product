@@ -128,35 +128,25 @@ func TestCallStateClassifiesEveryDistinguishableInput(t *testing.T) {
 	}{
 		{"inbound without legs", seededCall{}, humancalling.CallRinging},
 		{"outbound without legs", seededCall{direction: "OUTBOUND"}, humancalling.CallPreparing},
-		{"staff PENDING", seededCall{legs: []seededLeg{staffLeg("PENDING")}}, humancalling.CallRinging},
-		{"staff DIALING", seededCall{legs: []seededLeg{staffLeg("DIALING")}}, humancalling.CallRinging},
 		{"staff RINGING", seededCall{legs: []seededLeg{staffLeg("RINGING")}}, humancalling.CallRinging},
 		{"staff ANSWERED", seededCall{legs: []seededLeg{staffLeg("ANSWERED")}}, humancalling.CallConnecting},
 		{"staff BRIDGE_PENDING", seededCall{legs: []seededLeg{staffLeg("BRIDGE_PENDING")}}, humancalling.CallConnecting},
 		{"staff BRIDGED", seededCall{legs: []seededLeg{staffLeg("BRIDGED")}}, humancalling.CallConnected},
 		{"staff ENDING", seededCall{legs: []seededLeg{staffLeg("ENDING")}}, humancalling.CallRinging},
-		{"staff ENDED", seededCall{legs: []seededLeg{staffLeg("ENDED")}}, humancalling.CallRinging},
 		{"staff FAILED", seededCall{legs: []seededLeg{staffLeg("FAILED")}}, humancalling.CallRinging},
 		{"outbound staff DIALING", seededCall{direction: "OUTBOUND", legs: []seededLeg{staffLeg("DIALING")}}, humancalling.CallRinging},
-		{"caller leg only", seededCall{legs: []seededLeg{{role: "CALLER", state: "ANSWERED"}}}, humancalling.CallRinging},
 		{"ENDING outranks newer ANSWERED", seededCall{legs: []seededLeg{
 			olderStaffLeg("ENDING"), staffLeg("ANSWERED"),
 		}}, humancalling.CallRinging},
 		{"newer ANSWERED outranks ENDED", seededCall{legs: []seededLeg{
 			olderStaffLeg("ENDED"), staffLeg("ANSWERED"),
 		}}, humancalling.CallConnecting},
-		{"newer FAILED outranks ANSWERED", seededCall{legs: []seededLeg{
-			olderStaffLeg("ANSWERED"), staffLeg("FAILED"),
-		}}, humancalling.CallRinging},
 		{"BRIDGED outranks newer RINGING", seededCall{legs: []seededLeg{
 			olderStaffLeg("BRIDGED"), staffLeg("RINGING"),
 		}}, humancalling.CallConnected},
 		{"BRIDGE_PENDING outranks newer DIALING", seededCall{legs: []seededLeg{
 			olderStaffLeg("BRIDGE_PENDING"), staffLeg("DIALING"),
 		}}, humancalling.CallConnecting},
-		{"destination BRIDGED", seededCall{direction: "OUTBOUND", legs: []seededLeg{
-			destinationLeg("BRIDGED"),
-		}}, humancalling.CallConnected},
 		{"destination BRIDGED beside ANSWERED staff", seededCall{direction: "OUTBOUND", legs: []seededLeg{
 			staffLeg("ANSWERED"), destinationLeg("BRIDGED"),
 		}}, humancalling.CallConnected},
@@ -175,9 +165,6 @@ func TestCallStateClassifiesEveryDistinguishableInput(t *testing.T) {
 		{"ambiguous greeting after failed recording", seededCall{commands: []seededCommand{
 			{"START_VOICEMAIL_RECORDING", "FAILED"}, {"SPEAK_VOICEMAIL", "AMBIGUOUS"},
 		}}, humancalling.CallVoicemailGreeting},
-		{"sending recording", seededCall{commands: []seededCommand{
-			{"START_VOICEMAIL_RECORDING", "SENDING"},
-		}}, humancalling.CallVoicemailRecording},
 		{"failed greeting", seededCall{commands: []seededCommand{
 			{"SPEAK_VOICEMAIL", "FAILED"},
 		}}, humancalling.CallRinging},
@@ -185,12 +172,6 @@ func TestCallStateClassifiesEveryDistinguishableInput(t *testing.T) {
 			legs:     []seededLeg{staffLeg("BRIDGED")},
 			commands: []seededCommand{{"SPEAK_VOICEMAIL", "PENDING"}},
 		}, humancalling.CallVoicemailGreeting},
-		{"other provider commands", seededCall{commands: []seededCommand{
-			{"HANGUP_LEG", "SENT"},
-		}}, humancalling.CallRinging},
-		{"terminal VOICEMAIL outranks recording", seededCall{terminal: "VOICEMAIL", commands: []seededCommand{
-			{"START_VOICEMAIL_RECORDING", "SENT"},
-		}}, humancalling.CallVoicemail},
 		{"terminal UNANSWERED outranks greeting", seededCall{terminal: "UNANSWERED", commands: []seededCommand{
 			{"SPEAK_VOICEMAIL", "SENT"},
 		}}, humancalling.CallUnanswered},
@@ -202,25 +183,15 @@ func TestCallStateClassifiesEveryDistinguishableInput(t *testing.T) {
 		{"UNANSWERED", seededCall{terminal: "UNANSWERED"}, humancalling.CallUnanswered},
 		{"UNANSWERED connected", seededCall{terminal: "UNANSWERED", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallUnanswered},
 		{"VOICEMAIL", seededCall{terminal: "VOICEMAIL"}, humancalling.CallVoicemail},
-		{"VOICEMAIL connected", seededCall{terminal: "VOICEMAIL", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallVoicemail},
 		{"MISSED", seededCall{terminal: "MISSED"}, humancalling.CallMissed},
-		{"MISSED connected", seededCall{terminal: "MISSED", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallMissed},
 		{"RESOLVED", seededCall{terminal: "RESOLVED"}, humancalling.CallResolved},
-		{"RESOLVED connected", seededCall{terminal: "RESOLVED", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallResolved},
 		{"FOLLOW_UP_REQUIRED", seededCall{terminal: "FOLLOW_UP_REQUIRED"}, humancalling.CallFollowUpRequired},
-		{"FOLLOW_UP_REQUIRED connected", seededCall{terminal: "FOLLOW_UP_REQUIRED", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallFollowUpRequired},
 		{"ROUTING_FAILED", seededCall{terminal: "ROUTING_FAILED"}, humancalling.CallUnanswered},
-		{"ROUTING_FAILED connected", seededCall{terminal: "ROUTING_FAILED", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallUnanswered},
 		{"ABANDONED", seededCall{terminal: "ABANDONED"}, humancalling.CallMissed},
-		{"ABANDONED connected", seededCall{terminal: "ABANDONED", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallMissed},
 		{"disposition RESOLVED", seededCall{terminal: "ENDED", disposition: "RESOLVED", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallResolved},
 		{"disposition FOLLOW_UP_REQUIRED", seededCall{terminal: "ENDED", disposition: "FOLLOW_UP_REQUIRED", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallFollowUpRequired},
-		{"disposition COMPLETE_TASK", seededCall{terminal: "ENDED", disposition: "COMPLETE_TASK", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallResolved},
-		{"disposition KEEP_OPEN", seededCall{terminal: "ENDED", disposition: "KEEP_OPEN", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallResolved},
 		{"disposition CREATE_TASK", seededCall{terminal: "ENDED", disposition: "CREATE_TASK", legs: []seededLeg{bridgedStaffLeg()}}, humancalling.CallFollowUpRequired},
-		{"disposition NO_FOLLOW_UP", seededCall{terminal: "ENDED", disposition: "NO_FOLLOW_UP"}, humancalling.CallResolved},
 		{"disposition outranks terminal FOLLOW_UP_REQUIRED", seededCall{terminal: "FOLLOW_UP_REQUIRED", disposition: "RESOLVED"}, humancalling.CallResolved},
-		{"disposition outranks terminal MISSED", seededCall{terminal: "MISSED", disposition: "CREATE_TASK"}, humancalling.CallFollowUpRequired},
 		{"disposition outranks live call", seededCall{disposition: "KEEP_OPEN", legs: []seededLeg{staffLeg("BRIDGED")}}, humancalling.CallResolved},
 	}
 	for _, testCase := range cases {

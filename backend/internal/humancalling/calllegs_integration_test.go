@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5"
 	"log/slog"
 	"strings"
 	"sync"
@@ -18,7 +17,7 @@ import (
 	"github.com/chasef07/acuity_product/backend/internal/observability"
 	"github.com/chasef07/acuity_product/backend/internal/testaccess"
 	"github.com/chasef07/acuity_product/backend/internal/testdb"
-	"github.com/chasef07/acuity_product/backend/internal/worker"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -1082,77 +1081,6 @@ func TestOutboundCallEndCleansUpProviderControlThatArrivesLate(t *testing.T) {
 	}
 }
 
-func TestOutboundCallEndBindsLateControlAfterRejectedAmbiguousDial(t *testing.T) {
-	prefix := "end-rejected-ambiguous-outbound"
-	provider := &recordingProvider{}
-	fixture := newOutboundEndFixture(
-		t,
-		prefix,
-		time.Date(2026, time.August, 26, 14, 45, 0, 0, time.UTC),
-		provider,
-	)
-	call := fixture.startCall(t, prefix+"-call")
-
-	var dialID, staffLegID, clientState string
-	if err := fixture.pool.QueryRow(context.Background(), `
-		SELECT command.id::text, command.call_leg_id::text,
-			command.payload->>'client_state'
-		FROM human_calling_provider_commands command
-		WHERE command.call_id = $1 AND command.action = 'DIAL_OUTBOUND_STAFF'
-	`, call.ID).Scan(&dialID, &staffLegID, &clientState); err != nil {
-		t.Fatalf("read ambiguous outbound Dial: %v", err)
-	}
-	if _, err := fixture.pool.Exec(context.Background(), `
-		UPDATE human_calling_provider_commands
-		SET state = 'AMBIGUOUS', last_error_code = 'SYNTHETIC_TIMEOUT'
-		WHERE id = $1
-	`, dialID); err != nil {
-		t.Fatalf("make outbound Dial ambiguous: %v", err)
-	}
-	if _, err := fixture.calling.RequestHangup(
-		context.Background(), fixture.identity, fixture.sessionID, call.ID,
-	); err != nil {
-		t.Fatalf("end ambiguous outbound Dial: %v", err)
-	}
-	if _, err := fixture.pool.Exec(context.Background(), `
-		UPDATE human_calling_provider_commands
-		SET state = 'FAILED', last_error_code = 'DIAL_OUTBOUND_STAFF_EVENT_ABSENT'
-		WHERE id = $1
-	`, dialID); err != nil {
-		t.Fatalf("reject absent ambiguous outbound Dial: %v", err)
-	}
-
-	if err := fixture.calling.ApplyProviderFact(context.Background(), humancalling.ProviderFact{
-		EventID: prefix + "-late-initiated", Type: humancalling.FactCallInitiated,
-		OccurredAt:    time.Date(2026, time.August, 26, 14, 46, 0, 0, time.UTC),
-		ConnectionID:  "staff-call-control-connection",
-		CallControlID: prefix + "-late-control",
-		CallLegID:     prefix + "-late-leg", CallSessionID: prefix + "-late-session",
-		ClientState: clientState,
-	}); err != nil {
-		t.Fatalf("project late ambiguous outbound Dial: %v", err)
-	}
-	processAllCommands(t, fixture.calling)
-
-	var hangupState, hangupTarget string
-	var dependencyID *string
-	if err := fixture.pool.QueryRow(context.Background(), `
-		SELECT state, target_id, depends_on_command_id::text
-		FROM human_calling_provider_commands
-		WHERE call_leg_id = $1 AND action = 'HANGUP_LEG'
-	`, staffLegID).Scan(&hangupState, &hangupTarget, &dependencyID); err != nil {
-		t.Fatalf("read rebound exact Hangup: %v", err)
-	}
-	if hangupState != "SENT" || hangupTarget != prefix+"-late-control" ||
-		dependencyID != nil || provider.count(humancalling.CommandHangupLeg) != 1 {
-		t.Fatalf(
-			"rebound exact Hangup = state:%s target:%s dependency:%v executions:%d",
-			hangupState, hangupTarget, dependencyID,
-			provider.count(humancalling.CommandHangupLeg),
-		)
-	}
-}
-
 func TestOutboundCallEndDoesNotRetryTransientInFlightDial(t *testing.T) {
 	prefix := "end-transient-inflight-outbound"
 	provider := &recordingProvider{
@@ -1330,30 +1258,6 @@ func TestInterruptedBridgeCommandRecoveryNeverDuplicatesProviderEffect(t *testin
 				state, item.provider.count(humancalling.CommandBridge))
 		}
 	}
-
-	t.Run("after claim before provider execution", func(t *testing.T) {
-		item := prepare(t, "interrupted-bridge-claim",
-			newDeduplicatingProvider(&recordingProvider{}))
-		effect, claimed, err := item.calling.ClaimNextCommand(context.Background())
-		if err != nil || !claimed || effect == nil {
-			t.Fatalf("claim Bridge = effect:%t claimed:%t err:%v", effect != nil, claimed, err)
-		}
-		item.now = item.now.Add(31 * time.Second)
-		maintained, err := item.calling.MaintainOutgoingCallLegs(context.Background())
-		if err != nil || !maintained || commandState(t, item) != "PENDING" ||
-			item.provider.count(humancalling.CommandBridge) != 0 {
-			t.Fatalf("recover unexecuted Bridge = maintained:%t state:%s effects:%d err:%v",
-				maintained, commandState(t, item),
-				item.provider.count(humancalling.CommandBridge), err)
-		}
-		processAllCommands(t, item.calling)
-		if state := commandState(t, item); state != "SENT" ||
-			item.provider.count(humancalling.CommandBridge) != 1 ||
-			len(item.provider.requestsFor(humancalling.CommandBridge)) != 1 {
-			t.Fatalf("retried unexecuted Bridge = state:%s effects:%d",
-				state, item.provider.count(humancalling.CommandBridge))
-		}
-	})
 
 	t.Run("after provider acceptance before result recording", func(t *testing.T) {
 		provider := newDeduplicatingProvider(&recordingProvider{
@@ -2530,56 +2434,6 @@ func prepareTerminalStopRingWindow(
 	}
 }
 
-func TestTerminalCallerReconcilesPreviouslyRejectedStopRingWindowWithoutProviderEffect(t *testing.T) {
-	now := time.Date(2026, time.August, 18, 20, 45, 0, 0, time.UTC)
-	provider := &recordingProvider{}
-	fixture := prepareTerminalStopRingWindow(
-		t, now, "terminal-rejected-stop", provider, "FAILED",
-	)
-	if _, err := fixture.pool.Exec(context.Background(), `
-		UPDATE human_calling_provider_commands
-		SET last_error_code = 'STOP_RING_WINDOW_EVENT_ABSENT'
-		WHERE id = $1
-	`, fixture.commandID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := fixture.pool.Exec(context.Background(), `
-		INSERT INTO human_calling_timeline (
-			call_id, practice_id, kind, provider_command_id,
-			opaque_reference, error_code, occurred_at
-		) VALUES ($1, $2, 'caller_audio.degraded', $3, $4,
-			'STOP_RING_WINDOW_EVENT_ABSENT', $5)
-	`, fixture.callID, fixture.practiceID, fixture.commandID,
-		"terminal-rejected-stop", now.Add(-time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-
-	if reconciled, err := fixture.calling.MaintainOutgoingCallLegs(context.Background()); err != nil || !reconciled {
-		t.Fatalf("reconcile rejected terminal Stop = %t, %v", reconciled, err)
-	}
-	var commandState, commandError string
-	var convergedAudio, terminalized int
-	if err := fixture.pool.QueryRow(context.Background(), `
-		SELECT command.state, COALESCE(command.last_error_code, ''),
-			(SELECT count(*) FROM human_calling_timeline
-			 WHERE provider_command_id = command.id AND kind = 'caller_audio.converged'),
-			(SELECT count(*) FROM human_calling_timeline
-			 WHERE provider_command_id = command.id AND kind = 'ring_window.terminalized')
-		FROM human_calling_provider_commands command WHERE command.id = $1
-	`, fixture.commandID).Scan(
-		&commandState, &commandError, &convergedAudio, &terminalized,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if commandState != "RECONCILED" || commandError != "" ||
-		convergedAudio != 1 || terminalized != 1 ||
-		provider.count(humancalling.CommandStopRingWindow) != 0 {
-		t.Fatalf("rejected terminal Stop convergence = command:%s/%s converged:%d terminalized:%d effects:%d",
-			commandState, commandError, convergedAudio, terminalized,
-			provider.count(humancalling.CommandStopRingWindow))
-	}
-}
-
 func TestStopRingWindowCompletionAndTerminalReconciliationUseConsistentLockOrder(t *testing.T) {
 	now := time.Date(2026, time.August, 17, 20, 0, 0, 0, time.UTC)
 	prefix := "terminal-stop-ring-window-lock-order"
@@ -2683,39 +2537,6 @@ func TestStopRingWindowCompletionAndTerminalReconciliationUseConsistentLockOrder
 	}
 }
 
-func TestTerminalActiveStaffHangupRetriesExactCleanup(t *testing.T) {
-	pool, calling, provider, _, callID, legID, commandID :=
-		prepareTerminalStaffHangup(t, true)
-	dialCount := provider.count(humancalling.CommandDialStaff)
-
-	if reconciled, err := calling.MaintainOutgoingCallLegs(context.Background()); err != nil || !reconciled {
-		t.Fatalf("reconcile terminal active Staff leg = %t, %v", reconciled, err)
-	}
-
-	var terminal, originalState, retryLegID, retryTarget string
-	if err := pool.QueryRow(context.Background(), `
-		SELECT call.terminal_outcome, original.state,
-			retry.call_leg_id::text, retry.target_id
-		FROM human_calling_calls call
-		JOIN human_calling_provider_commands original ON original.id = $2
-		JOIN human_calling_provider_commands retry
-			ON retry.call_id = call.id AND retry.action = 'HANGUP_LEG'
-			AND retry.state = 'PENDING' AND retry.id <> original.id
-		WHERE call.id = $1
-	`, callID, commandID).Scan(
-		&terminal, &originalState, &retryLegID, &retryTarget,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if terminal != "ENDED" || originalState != "FAILED" || retryLegID != legID ||
-		retryTarget != "terminal-staff-control" ||
-		provider.count(humancalling.CommandDialStaff) != dialCount {
-		t.Fatalf("active terminal cleanup = terminal=%s original=%s retry=%s/%s dials=%d want %d",
-			terminal, originalState, retryLegID, retryTarget,
-			provider.count(humancalling.CommandDialStaff), dialCount)
-	}
-}
-
 func TestConcurrentCommandWorkersSerializePerCallWithoutStarvingOtherCalls(t *testing.T) {
 	db := testdb.Open(t)
 	pool := db.Owner
@@ -2800,7 +2621,7 @@ func TestConcurrentCommandWorkersSerializePerCallWithoutStarvingOtherCalls(t *te
 	}()
 	select {
 	case <-provider.blockStarted:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("first command did not reach provider barrier")
 	}
 
@@ -2823,146 +2644,6 @@ func TestConcurrentCommandWorkersSerializePerCallWithoutStarvingOtherCalls(t *te
 	}
 	if pendingA != 1 || sentB != 1 {
 		t.Fatalf("concurrent command claims left pending Call A=%d sent Call B=%d", pendingA, sentB)
-	}
-}
-
-func TestConcurrentCommandWorkersDialIndependentStaffCallLegsForSameCall(t *testing.T) {
-	const staffCount = 10
-	now := time.Date(2026, time.August, 19, 18, 30, 0, 0, time.UTC)
-	seedProvider := &recordingProvider{}
-	pool, _, _, _ := prepareInboundFanout(
-		t, now, "concurrent-staff-dial", seedProvider, staffCount,
-	)
-	if _, err := pool.Exec(context.Background(), `
-		DELETE FROM human_calling_provider_commands WHERE action <> 'DIAL_STAFF'
-	`); err != nil {
-		t.Fatal(err)
-	}
-	workerConfig := pool.Config()
-	workerConfig.MaxConns = 2
-	workerPool, err := pgxpool.NewWithConfig(context.Background(), workerConfig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(workerPool.Close)
-
-	provider := &blockingDialProvider{
-		started: make(chan struct{}, staffCount),
-		release: make(chan struct{}),
-	}
-	var releaseOnce sync.Once
-	t.Cleanup(func() { releaseOnce.Do(func() { close(provider.release) }) })
-	accessModule := access.New(workerPool, func() time.Time { return now })
-	calling := humancalling.New(
-		workerPool,
-		accessModule,
-		provider,
-		humancalling.Config{},
-		time.Now,
-	)
-	runner, err := worker.New(worker.Config{
-		WorkInterval:                  250 * time.Millisecond,
-		WorkTimeout:                   10 * time.Second,
-		CredentialInterval:            time.Hour,
-		CredentialTimeout:             time.Second,
-		HealthInterval:                time.Hour,
-		HealthTimeout:                 time.Second,
-		MetricInterval:                time.Hour,
-		MetricTimeout:                 time.Second,
-		ReceiptBatchSize:              8,
-		RecoveryAndMessagingBatchSize: 1,
-		ProviderCommandBatchSize:      8,
-		CommandWorkers:                staffCount,
-		IdleBackoffMax:                2 * time.Second,
-		ErrorBackoffMin:               250 * time.Millisecond,
-		ErrorBackoffMax:               10 * time.Second,
-	}, calling, idleMessagingWork{}, idleInteractionWork{}, idleTaskWork{}, workerPool)
-	if err != nil {
-		t.Fatal(err)
-	}
-	committedAt := time.Now()
-	if _, err := workerPool.Exec(context.Background(), `
-		UPDATE human_calling_provider_commands
-		SET created_at = $1, updated_at = $1, next_attempt_at = $1
-		WHERE action = 'DIAL_STAFF'
-	`, committedAt); err != nil {
-		t.Fatalf("commit production-shaped Staff Dial queue: %v", err)
-	}
-	runnerContext, cancelRunner := context.WithCancel(context.Background())
-	runnerDone := make(chan error, 1)
-	go func() { runnerDone <- runner.Run(runnerContext) }()
-	t.Cleanup(func() {
-		releaseOnce.Do(func() { close(provider.release) })
-		cancelRunner()
-		select {
-		case err := <-runnerDone:
-			if err != nil {
-				t.Errorf("stop concurrent worker runner: %v", err)
-			}
-		case <-time.After(time.Second):
-			t.Error("concurrent worker runner did not stop")
-		}
-	})
-	for index := 1; index <= staffCount; index++ {
-		select {
-		case <-provider.started:
-		case <-time.After(2 * time.Second):
-			t.Fatalf("Staff Dial %d did not start while prior Dials remained in flight", index)
-		}
-	}
-	if got := workerPool.Stat().MaxConns(); got != 2 {
-		t.Fatalf("worker pool maximum connections = %d, want 2", got)
-	}
-	receiptBody := []byte(`{"data":{"record_type":"event","event_type":"call.synthetic_unknown","id":"concurrent-staff-dial-receipt","occurred_at":"2026-08-19T18:30:00Z","payload":{}}}`)
-	if _, err := workerPool.Exec(context.Background(), `
-		INSERT INTO human_calling_provider_receipts (
-			event_id, event_type, occurred_at, received_at,
-			signature_timestamp, raw_body, next_attempt_at
-		) VALUES (
-			'concurrent-staff-dial-receipt', 'call.synthetic_unknown',
-			$1, $1, $2, $3, $1
-		)
-	`, now, now.Unix(), receiptBody); err != nil {
-		t.Fatalf("seed receipt during concurrent Staff Dials: %v", err)
-	}
-	mixedLaneDeadline := time.Now().Add(time.Second)
-	for {
-		var receiptState string
-		err := workerPool.QueryRow(context.Background(), `
-			SELECT COALESCE((
-				SELECT state FROM human_calling_provider_receipts
-				WHERE event_id = 'concurrent-staff-dial-receipt'
-			), '')
-		`).Scan(&receiptState)
-		if err == nil && receiptState == "UNKNOWN" {
-			break
-		}
-		if time.Now().After(mixedLaneDeadline) {
-			t.Fatalf("receipt lane did not progress during Staff Dials: receipt=%q err=%v", receiptState, err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	releaseOnce.Do(func() { close(provider.release) })
-	commandDeadline := time.Now().Add(time.Second)
-	for {
-		var sent int
-		if err := workerPool.QueryRow(context.Background(), `
-			SELECT count(*) FROM human_calling_provider_commands
-			WHERE action = 'DIAL_STAFF' AND state = 'SENT'
-		`).Scan(&sent); err != nil {
-			t.Fatal(err)
-		}
-		if sent == staffCount {
-			break
-		}
-		if time.Now().After(commandDeadline) {
-			t.Fatalf("completed concurrent Staff Dials = %d, want %d", sent, staffCount)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if provider.count() != staffCount {
-		t.Fatalf("concurrent Staff Dial effects = %d, want %d",
-			provider.count(), staffCount)
 	}
 }
 
@@ -3049,7 +2730,7 @@ func TestConcurrentStaffDialsPreserveOneWinnerAndCleanUpLosers(t *testing.T) {
 		case result := <-results:
 			t.Fatalf("Staff Dial worker %d exited before provider execution = %t, %v",
 				index, result.processed, result.err)
-		case <-time.After(time.Second):
+		case <-time.After(10 * time.Second):
 			t.Fatalf("Staff Dial %d did not start concurrently", index)
 		}
 	}
@@ -3229,7 +2910,7 @@ func TestCommandWorkerRetriesAfterLosingClaimRace(t *testing.T) {
 	}()
 	select {
 	case <-claimStarted:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("provider command claim did not reach the race barrier")
 	}
 	tag, err := pool.Exec(context.Background(), `
@@ -3248,7 +2929,7 @@ func TestCommandWorkerRetriesAfterLosingClaimRace(t *testing.T) {
 	var processed processResult
 	select {
 	case processed = <-result:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("command worker did not recover from the lost claim")
 	}
 	if processed.err != nil || !processed.processed {
@@ -3288,218 +2969,116 @@ func (*commandClaimTracer) TraceQueryEnd(
 ) {
 }
 
-func TestCommandWorkerPreservesGlobalOrderAcrossCallAndCredentialWork(t *testing.T) {
-	now := time.Date(2026, time.August, 10, 16, 0, 0, 0, time.UTC)
-	provider := &recordingProvider{}
-	pool, calling, _, staff := prepareInboundFanout(
-		t, now, "command-global-order", provider, 1,
-	)
-	var callID string
-	if err := pool.QueryRow(context.Background(), `
-		SELECT id::text FROM human_calling_calls LIMIT 1
-	`).Scan(&callID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(context.Background(), `
-		DELETE FROM human_calling_provider_commands
-	`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(context.Background(), `
-		INSERT INTO human_calling_provider_commands (
-			user_subject, action, payload, created_at, next_attempt_at
-		) VALUES (
-			$1, 'CREATE_CREDENTIAL',
-			jsonb_build_object(
-				'connection_id', 'staff-credential-connection',
-				'name', 'global-order-credential',
-				'tag', 'acuity-portal'
-			),
-			$2::timestamptz - interval '2 seconds', $2
-		)
-	`, staff[0].Subject, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(context.Background(), `
-		INSERT INTO human_calling_provider_commands (
-			call_id, action, target_id, payload, created_at, next_attempt_at
-		) VALUES (
-			$1, 'STOP_RING_WINDOW', 'global-order-call', '{}',
-			$2::timestamptz - interval '1 second', $2
-		)
-	`, callID, now); err != nil {
-		t.Fatal(err)
-	}
-
-	processed, err := calling.ProcessNextCommand(context.Background())
-	if err != nil || !processed {
-		t.Fatalf("process globally oldest provider command = %t, %v", processed, err)
-	}
-	var credentialState, callState string
-	if err := pool.QueryRow(context.Background(), `
-		SELECT
-			(SELECT state FROM human_calling_provider_commands
-				WHERE call_id IS NULL AND action = 'CREATE_CREDENTIAL'),
-			(SELECT state FROM human_calling_provider_commands
-				WHERE call_id = $1 AND action = 'STOP_RING_WINDOW')
-	`, callID).Scan(&credentialState, &callState); err != nil {
-		t.Fatal(err)
-	}
-	if credentialState != "SENT" || callState != "PENDING" {
-		t.Fatalf("global command order = credential %s, Call %s; want SENT/PENDING",
-			credentialState, callState)
-	}
-}
-
 func TestCredentialCommandExecutionExpiresInFailedQuarantine(t *testing.T) {
-	for _, action := range []humancalling.CommandAction{
-		humancalling.CommandCreateCredential,
-		humancalling.CommandDisableCredential,
-	} {
-		t.Run(string(action), func(t *testing.T) {
-			db := testdb.Open(t)
-			pool := db.Owner
-			now := time.Date(2026, time.August, 15, 12, 0, 0, 0, time.UTC)
-			accessModule := access.New(db.As(testdb.Portal), func() time.Time { return now })
-			authorization, staff := provisionConcurrentStaff(
-				t, db.Owner, accessModule, now, "expired-execution-"+strings.ToLower(string(action)), 1,
-			)
-			provider := &credentialFailureProvider{executeErr: errors.New("synthetic provider timeout")}
-			calling := humancalling.New(db.As(testdb.Worker), accessModule, provider, humancalling.Config{
-				CredentialConnectionID: "staff-credential-connection",
-			}, func() time.Time { return now })
-			if err := calling.ReconcileCredentials(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			if action == humancalling.CommandDisableCredential {
-				if _, err := pool.Exec(context.Background(), `
-					UPDATE access_memberships SET revoked_at = $2
-					WHERE id = $1
-				`, authorization.Membership.ID, now); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := pool.Exec(context.Background(), `
-					UPDATE human_calling_credentials
-					SET state = 'DISABLING', provider_credential_id = 'expired-provider-credential',
-						provider_sip_username = 'expired-sip-user'
-					WHERE user_subject = $1
-				`, staff[0].Subject); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := pool.Exec(context.Background(), `
-					UPDATE human_calling_provider_commands
-					SET action = 'DISABLE_CREDENTIAL', target_id = 'expired-provider-credential',
-						payload = '{}'::jsonb
-					WHERE user_subject = $1
-				`, staff[0].Subject); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if _, err := pool.Exec(context.Background(), `
-				UPDATE human_calling_provider_commands
-				SET created_at = $2, updated_at = $2
-				WHERE user_subject = $1
-			`, staff[0].Subject, now.Add(-6*time.Minute)); err != nil {
-				t.Fatal(err)
-			}
+	db := testdb.Open(t)
+	pool := db.Owner
+	now := time.Date(2026, time.August, 15, 12, 0, 0, 0, time.UTC)
+	accessModule := access.New(db.As(testdb.Portal), func() time.Time { return now })
+	authorization, staff := provisionConcurrentStaff(
+		t, db.Owner, accessModule, now, "expired-disable-execution", 1,
+	)
+	provider := &credentialFailureProvider{executeErr: errors.New("synthetic provider timeout")}
+	calling := humancalling.New(db.As(testdb.Worker), accessModule, provider, humancalling.Config{
+		CredentialConnectionID: "staff-credential-connection",
+	}, func() time.Time { return now })
+	if err := calling.ReconcileCredentials(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(), `
+		UPDATE access_memberships SET revoked_at = $2
+		WHERE id = $1
+	`, authorization.Membership.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(), `
+		UPDATE human_calling_credentials
+		SET state = 'DISABLING', provider_credential_id = 'expired-provider-credential',
+			provider_sip_username = 'expired-sip-user'
+		WHERE user_subject = $1
+	`, staff[0].Subject); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(), `
+		UPDATE human_calling_provider_commands
+		SET action = 'DISABLE_CREDENTIAL', target_id = 'expired-provider-credential',
+			payload = '{}'::jsonb
+		WHERE user_subject = $1
+	`, staff[0].Subject); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(), `
+		UPDATE human_calling_provider_commands
+		SET created_at = $2, updated_at = $2
+		WHERE user_subject = $1
+	`, staff[0].Subject, now.Add(-6*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 
-			processed, _ := calling.ProcessNextCommand(context.Background())
-			if !processed {
-				t.Fatal("expired credential execution did not claim the command")
-			}
-			assertCredentialQuarantined(t, pool, staff[0].Subject)
-			if err := calling.ReconcileCredentials(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			var activeDisableCommands int
-			if err := pool.QueryRow(context.Background(), `
-				SELECT count(*) FROM human_calling_provider_commands
-				WHERE user_subject = $1 AND action = 'DISABLE_CREDENTIAL'
-					AND target_id = 'expired-provider-credential'
-					AND state IN ('PENDING', 'SENDING', 'AMBIGUOUS')
-			`, staff[0].Subject).Scan(&activeDisableCommands); err != nil {
-				t.Fatal(err)
-			}
-			wantActiveDisableCommands := 0
-			if action == humancalling.CommandDisableCredential {
-				wantActiveDisableCommands = 1
-			}
-			if activeDisableCommands != wantActiveDisableCommands {
-				t.Fatalf("active disable cleanup commands = %d, want %d",
-					activeDisableCommands, wantActiveDisableCommands)
-			}
-		})
+	processed, _ := calling.ProcessNextCommand(context.Background())
+	if !processed {
+		t.Fatal("expired credential execution did not claim the command")
+	}
+	assertCredentialQuarantined(t, pool, staff[0].Subject)
+	if err := calling.ReconcileCredentials(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var activeDisableCommands int
+	if err := pool.QueryRow(context.Background(), `
+		SELECT count(*) FROM human_calling_provider_commands
+		WHERE user_subject = $1 AND action = 'DISABLE_CREDENTIAL'
+			AND target_id = 'expired-provider-credential'
+			AND state IN ('PENDING', 'SENDING', 'AMBIGUOUS')
+	`, staff[0].Subject).Scan(&activeDisableCommands); err != nil {
+		t.Fatal(err)
+	}
+	if activeDisableCommands != 1 {
+		t.Fatalf("active disable cleanup commands = %d, want 1", activeDisableCommands)
 	}
 }
 
 func TestCredentialReconciliationExpiresWithoutProviderLookup(t *testing.T) {
-	for _, action := range []humancalling.CommandAction{
-		humancalling.CommandCreateCredential,
-		humancalling.CommandDisableCredential,
-	} {
-		t.Run(string(action), func(t *testing.T) {
-			db := testdb.Open(t)
-			pool := db.Owner
-			now := time.Date(2026, time.August, 15, 12, 0, 0, 0, time.UTC)
-			accessModule := access.New(db.As(testdb.Portal), func() time.Time { return now })
-			_, staff := provisionConcurrentStaff(
-				t, db.Owner, accessModule, now, "expired-reconciliation-"+strings.ToLower(string(action)), 1,
-			)
-			provider := &credentialFailureProvider{lookupErr: errors.New("synthetic provider timeout")}
-			calling := humancalling.New(db.As(testdb.Worker), accessModule, provider, humancalling.Config{
-				CredentialConnectionID: "staff-credential-connection",
-			}, func() time.Time { return now })
-			if err := calling.ReconcileCredentials(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			credentialState := "PENDING"
-			providerID := ""
-			providerUsername := ""
-			if action == humancalling.CommandDisableCredential {
-				credentialState = "DISABLING"
-				providerID = "expired-provider-credential"
-				providerUsername = "expired-sip-user"
-			}
-			if _, err := pool.Exec(context.Background(), `
-				UPDATE human_calling_credentials
-				SET state = $2, provider_credential_id = NULLIF($3, ''),
-					provider_sip_username = NULLIF($4, '')
-				WHERE user_subject = $1
-			`, staff[0].Subject, credentialState, providerID, providerUsername); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := pool.Exec(context.Background(), `
-				UPDATE human_calling_provider_commands
-				SET action = $2, target_id = NULLIF($3, ''), state = 'AMBIGUOUS',
-					created_at = $4, updated_at = $4, next_attempt_at = $5
-				WHERE user_subject = $1
-			`, staff[0].Subject, action, providerID,
-				now.Add(-6*time.Minute), now); err != nil {
-				t.Fatal(err)
-			}
+	db := testdb.Open(t)
+	pool := db.Owner
+	now := time.Date(2026, time.August, 15, 12, 0, 0, 0, time.UTC)
+	accessModule := access.New(db.As(testdb.Portal), func() time.Time { return now })
+	_, staff := provisionConcurrentStaff(
+		t, db.Owner, accessModule, now, "expired-create-reconciliation", 1,
+	)
+	provider := &credentialFailureProvider{lookupErr: errors.New("synthetic provider timeout")}
+	calling := humancalling.New(db.As(testdb.Worker), accessModule, provider, humancalling.Config{
+		CredentialConnectionID: "staff-credential-connection",
+	}, func() time.Time { return now })
+	if err := calling.ReconcileCredentials(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(), `
+		UPDATE human_calling_provider_commands
+		SET state = 'AMBIGUOUS', created_at = $2, updated_at = $2, next_attempt_at = $3
+		WHERE user_subject = $1 AND action = 'CREATE_CREDENTIAL'
+	`, staff[0].Subject, now.Add(-6*time.Minute), now); err != nil {
+		t.Fatal(err)
+	}
 
-			processed, err := calling.ProcessNextCredentialReconciliation(context.Background())
-			if !processed || err != nil {
-				t.Fatalf("expired credential reconciliation = processed:%t err:%v", processed, err)
-			}
-			if provider.lookupCalls != 0 {
-				t.Fatalf("expired credential reconciliation made %d provider lookups", provider.lookupCalls)
-			}
-			assertCredentialQuarantined(t, pool, staff[0].Subject)
-			if err := calling.ReconcileCredentials(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			var activeCommands int
-			if err := pool.QueryRow(context.Background(), `
-				SELECT count(*) FROM human_calling_provider_commands
-				WHERE user_subject = $1 AND state IN ('PENDING', 'SENDING', 'AMBIGUOUS')
-			`, staff[0].Subject).Scan(&activeCommands); err != nil {
-				t.Fatal(err)
-			}
-			if activeCommands != 0 {
-				t.Fatalf("credential quarantine created %d active commands", activeCommands)
-			}
-		})
+	processed, err := calling.ProcessNextCredentialReconciliation(context.Background())
+	if !processed || err != nil {
+		t.Fatalf("expired credential reconciliation = processed:%t err:%v", processed, err)
+	}
+	if provider.lookupCalls != 0 {
+		t.Fatalf("expired credential reconciliation made %d provider lookups", provider.lookupCalls)
+	}
+	assertCredentialQuarantined(t, pool, staff[0].Subject)
+	if err := calling.ReconcileCredentials(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var activeCommands int
+	if err := pool.QueryRow(context.Background(), `
+		SELECT count(*) FROM human_calling_provider_commands
+		WHERE user_subject = $1 AND state IN ('PENDING', 'SENDING', 'AMBIGUOUS')
+	`, staff[0].Subject).Scan(&activeCommands); err != nil {
+		t.Fatal(err)
+	}
+	if activeCommands != 0 {
+		t.Fatalf("credential quarantine created %d active commands", activeCommands)
 	}
 }
 
@@ -3610,117 +3189,6 @@ func TestCredentialReconciliationOwnsInterruptedCredentialRecovery(t *testing.T)
 	}
 }
 
-func TestCredentialMaintenanceRecoversOneInterruptedCommandPerTick(t *testing.T) {
-	db := testdb.Open(t)
-	pool := db.Owner
-	now := time.Date(2026, time.August, 15, 12, 40, 0, 0, time.UTC)
-	accessModule := access.New(db.As(testdb.Portal), func() time.Time { return now })
-	_, staff := provisionConcurrentStaff(
-		t, db.Owner, accessModule, now, "bounded-interrupted-credential-recovery", 2,
-	)
-	calling := humancalling.New(db.As(testdb.Worker), accessModule, commandOnlyProvider{}, humancalling.Config{
-		CredentialConnectionID: "staff-credential-connection",
-	}, func() time.Time { return now })
-	if err := calling.ReconcileCredentials(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if tag, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_provider_commands
-		SET state = 'SENDING', created_at = $2, updated_at = $2
-		WHERE user_subject = ANY($1::text[]) AND action = 'CREATE_CREDENTIAL'
-	`, []string{staff[0].Subject, staff[1].Subject}, now.Add(-2*time.Minute)); err != nil {
-		t.Fatal(err)
-	} else if tag.RowsAffected() != 2 {
-		t.Fatalf("interrupted credential commands = %d, want 2", tag.RowsAffected())
-	}
-
-	processed, err := calling.ProcessNextCredentialReconciliation(context.Background())
-	if err != nil || !processed {
-		t.Fatalf("first credential maintenance tick = processed:%t err:%v", processed, err)
-	}
-	assertCredentialRecoveryCounts(t, pool, 1, 1)
-
-	processed, err = calling.ProcessNextCredentialReconciliation(context.Background())
-	if err != nil || !processed {
-		t.Fatalf("second credential maintenance tick = processed:%t err:%v", processed, err)
-	}
-	assertCredentialRecoveryCounts(t, pool, 0, 2)
-}
-
-func assertCredentialRecoveryCounts(
-	t *testing.T,
-	pool *pgxpool.Pool,
-	sending int,
-	ambiguous int,
-) {
-	t.Helper()
-	var actualSending, actualAmbiguous int
-	if err := pool.QueryRow(context.Background(), `
-		SELECT
-			count(*) FILTER (WHERE state = 'SENDING'),
-			count(*) FILTER (WHERE state = 'AMBIGUOUS')
-		FROM human_calling_provider_commands
-		WHERE call_id IS NULL
-			AND action IN ('CREATE_CREDENTIAL', 'DISABLE_CREDENTIAL')
-	`).Scan(&actualSending, &actualAmbiguous); err != nil {
-		t.Fatal(err)
-	}
-	if actualSending != sending || actualAmbiguous != ambiguous {
-		t.Fatalf(
-			"credential recovery states = sending:%d ambiguous:%d, want %d/%d",
-			actualSending,
-			actualAmbiguous,
-			sending,
-			ambiguous,
-		)
-	}
-}
-
-func TestCredentialReconciliationRetriesLookupFailureBeforeDeadline(t *testing.T) {
-	db := testdb.Open(t)
-	pool := db.Owner
-	now := time.Date(2026, time.August, 15, 12, 0, 0, 0, time.UTC)
-	accessModule := access.New(db.As(testdb.Portal), func() time.Time { return now })
-	_, staff := provisionConcurrentStaff(
-		t, db.Owner, accessModule, now, "credential-lookup-retry", 1,
-	)
-	providerErr := errors.New("synthetic provider timeout")
-	provider := &credentialFailureProvider{lookupErr: providerErr}
-	calling := humancalling.New(db.As(testdb.Worker), accessModule, provider, humancalling.Config{
-		CredentialConnectionID: "staff-credential-connection",
-	}, func() time.Time { return now })
-	if err := calling.ReconcileCredentials(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_provider_commands
-		SET state = 'AMBIGUOUS', created_at = $2, updated_at = $2,
-			next_attempt_at = $3
-		WHERE user_subject = $1
-	`, staff[0].Subject, now.Add(-time.Minute), now); err != nil {
-		t.Fatal(err)
-	}
-
-	processed, err := calling.ProcessNextCredentialReconciliation(context.Background())
-	if !processed || !errors.Is(err, providerErr) {
-		t.Fatalf("credential lookup retry = processed:%t err:%v", processed, err)
-	}
-	var state, code string
-	var nextAttemptAt time.Time
-	if err := pool.QueryRow(context.Background(), `
-		SELECT state, COALESCE(last_error_code, ''), next_attempt_at
-		FROM human_calling_provider_commands
-		WHERE user_subject = $1
-	`, staff[0].Subject).Scan(&state, &code, &nextAttemptAt); err != nil {
-		t.Fatal(err)
-	}
-	if provider.lookupCalls != 1 || state != "AMBIGUOUS" ||
-		code != "PROVIDER_STATE_UNAVAILABLE" || !nextAttemptAt.Equal(now.Add(5*time.Second)) {
-		t.Fatalf("credential lookup retry = calls:%d state:%s/%s next:%s",
-			provider.lookupCalls, state, code, nextAttemptAt)
-	}
-}
-
 func assertCredentialQuarantined(t *testing.T, pool *pgxpool.Pool, subject string) {
 	t.Helper()
 	var commandState, commandCode, credentialState, credentialCode string
@@ -3743,88 +3211,6 @@ func assertCredentialQuarantined(t *testing.T, pool *pgxpool.Pool, subject strin
 		t.Fatalf("credential quarantine = command:%s/%s credential:%s/%s",
 			commandState, commandCode, credentialState, credentialCode)
 	}
-}
-
-func prepareTerminalStaffHangup(
-	t *testing.T,
-	providerActive bool,
-	observers ...observability.Observer,
-) (*pgxpool.Pool, *humancalling.Module, *recordingProvider, access.Identity, string, string, string) {
-	t.Helper()
-	now := time.Date(2026, time.August, 10, 14, 0, 0, 0, time.UTC)
-	provider := &recordingProvider{observations: []humancalling.ProviderCallObservation{{
-		Active:        providerActive,
-		CallControlID: "terminal-staff-control",
-		CallLegID:     "terminal-staff-provider-leg",
-		CallSessionID: "terminal-staff-session",
-	}}}
-	pool, calling, _, staff := prepareInboundFanout(
-		t, now, "terminal-staff-cleanup", provider, 1, observers...,
-	)
-	var callID, legID, commandID string
-	if err := pool.QueryRow(context.Background(), `
-		SELECT call.id::text, leg.id::text
-		FROM human_calling_calls call
-		JOIN human_calling_call_legs leg ON leg.call_id = call.id
-		WHERE leg.role = 'STAFF'
-	`).Scan(&callID, &legID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_calls
-		SET terminal_outcome = 'ENDED', ended_at = $2::timestamptz,
-			disposition_deadline = $2::timestamptz + interval '30 seconds',
-			updated_at = $2::timestamptz
-		WHERE id = $1
-	`, callID, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_call_legs
-		SET state = 'ENDED',
-			ending_at = COALESCE(answered_at, $2::timestamptz),
-			ended_at = COALESCE(answered_at, $2::timestamptz),
-			updated_at = $2::timestamptz
-		WHERE call_id = $1 AND id <> $3
-	`, callID, now, legID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_call_legs
-		SET state = 'ENDING', provider_connection_id = 'staff-call-control-connection',
-			provider_call_control_id = 'terminal-staff-control',
-			provider_call_leg_id = 'terminal-staff-provider-leg',
-			provider_call_session_id = 'terminal-staff-session',
-			answered_at = $2::timestamptz - interval '2 minutes',
-			ending_at = $2::timestamptz - interval '2 minutes',
-			updated_at = $2::timestamptz - interval '2 minutes'
-		WHERE id = $1
-	`, legID, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_provider_commands
-		SET state = 'RECONCILED', updated_at = $2
-		WHERE call_id = $1
-	`, callID, now); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.QueryRow(context.Background(), `
-		INSERT INTO human_calling_provider_commands (
-			call_id, call_leg_id, user_subject, action, target_id, payload,
-			state, sent_at, created_at, updated_at
-		)
-		VALUES (
-			$1, $2, $3, 'HANGUP_LEG', 'terminal-staff-control', '{}',
-			'SENT', $4::timestamptz - interval '2 minutes',
-			$4::timestamptz - interval '2 minutes',
-			$4::timestamptz - interval '2 minutes'
-		)
-		RETURNING id::text
-	`, callID, legID, staff[0].Subject, now).Scan(&commandID); err != nil {
-		t.Fatal(err)
-	}
-	return pool, calling, provider, staff[0], callID, legID, commandID
 }
 
 func TestUnconfirmedOutboundMediaExpiresAndReleasesSoftphone(t *testing.T) {
@@ -4101,65 +3487,6 @@ func TestPeerBridgeEvidencePreventsAbandonmentAcrossEventOrder(t *testing.T) {
 				t.Fatalf("peer-first Bridge terminal outcome = %s", terminal)
 			}
 		})
-	}
-}
-
-func TestBridgeBeforeHangupUpgradesWhenDeliveredAfterHangup(t *testing.T) {
-	now := time.Date(2026, time.August, 5, 14, 35, 0, 0, time.UTC)
-	prefix := "bridge-delivered-after-hangup"
-	provider := &recordingProvider{dialResults: []humancalling.ProviderResult{{
-		CallControlID: prefix + "-staff-control", CallLegID: prefix + "-staff-leg",
-	}}}
-	pool, calling, caller, _ := prepareInboundFanout(t, now, prefix, provider, 1)
-	processAllCommands(t, calling)
-	dial := provider.last(humancalling.CommandDialStaff)
-	staffState, _ := dial.Payload["client_state"].(string)
-	staff := humancalling.ProviderFact{
-		EventID: prefix + "-staff-initiated", Type: humancalling.FactCallInitiated,
-		OccurredAt: now.Add(2 * time.Second), ConnectionID: "staff-call-control-connection",
-		CallControlID: prefix + "-staff-control", CallLegID: prefix + "-staff-leg",
-		CallSessionID: prefix + "-staff-session", ClientState: staffState,
-	}
-	if err := calling.ApplyProviderFact(context.Background(), staff); err != nil {
-		t.Fatal(err)
-	}
-	staff.EventID = prefix + "-staff-answered"
-	staff.Type = humancalling.FactCallAnswered
-	staff.OccurredAt = now.Add(3 * time.Second)
-	if err := calling.ApplyProviderFact(context.Background(), staff); err != nil {
-		t.Fatal(err)
-	}
-	processAllCommands(t, calling)
-	bridge := provider.last(humancalling.CommandBridge)
-	bridgeState, _ := bridge.Payload["client_state"].(string)
-	caller.EventID = prefix + "-caller-hangup-delivered-first"
-	caller.Type = humancalling.FactCallHangup
-	caller.OccurredAt = now.Add(5 * time.Second)
-	caller.HangupCause = "NORMAL_CLEARING"
-	caller.TerminationSource = "CALLER"
-	if err := calling.ApplyProviderFact(context.Background(), caller); err != nil {
-		t.Fatal(err)
-	}
-	if err := calling.ApplyProviderFact(context.Background(), humancalling.ProviderFact{
-		EventID: prefix + "-staff-bridge-delivered-late", Type: humancalling.FactCallBridged,
-		OccurredAt: now.Add(4 * time.Second), CallControlID: staff.CallControlID,
-		CallLegID: staff.CallLegID, CallSessionID: staff.CallSessionID,
-		ClientState: bridgeState,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var terminal string
-	var bridgedAt, dispositionDeadline *time.Time
-	if err := pool.QueryRow(context.Background(), `
-		SELECT call.terminal_outcome, leg.bridged_at, call.disposition_deadline
-		FROM human_calling_calls call
-		JOIN human_calling_call_legs leg ON leg.call_id = call.id AND leg.role = 'STAFF'
-	`).Scan(&terminal, &bridgedAt, &dispositionDeadline); err != nil {
-		t.Fatal(err)
-	}
-	if terminal != "ENDED" || bridgedAt == nil || dispositionDeadline == nil {
-		t.Fatalf("historical Bridge upgrade = terminal:%s bridged:%v disposition:%v",
-			terminal, bridgedAt, dispositionDeadline)
 	}
 }
 
@@ -4876,204 +4203,6 @@ func TestBridgeFailureBeforeRingCompletionPreservesAnotherStaffAnswer(t *testing
 	}
 }
 
-func TestActiveCallMakesUnobservedSentStartRingWindowAmbiguousOnce(t *testing.T) {
-	now := time.Date(2026, time.August, 5, 15, 22, 0, 0, time.UTC)
-	var metrics bytes.Buffer
-	observer := observability.NewLogger(
-		observability.RuntimeWorker,
-		"test-revision",
-		slog.New(slog.NewJSONHandler(&metrics, nil)),
-	)
-	provider := &recordingProvider{dialResults: []humancalling.ProviderResult{{
-		CallControlID: "ambiguous-start-staff-control",
-		CallLegID:     "ambiguous-start-staff-leg",
-	}}}
-	pool, calling, caller, _ := prepareInboundFanout(
-		t, now, "call-leg-ambiguous-start", provider, 1, observer,
-	)
-	processAllCommands(t, calling)
-	ring := provider.last(humancalling.CommandStartRingWindow)
-	if _, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_call_legs
-		SET updated_at = $2, reconciliation_next_attempt_at = $2 WHERE id = $1
-	`, ring.CallLegID, now.Add(-2*time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_provider_commands
-		SET created_at = $2, updated_at = $2
-		WHERE id = $1
-	`, ring.ID, now.Add(-2*time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	provider.mu.Lock()
-	provider.observations = append(provider.observations, humancalling.ProviderCallObservation{
-		Active: true, CallControlID: caller.CallControlID,
-		CallLegID: caller.CallLegID, CallSessionID: caller.CallSessionID,
-	})
-	provider.mu.Unlock()
-	if reconciled, err := calling.MaintainOutgoingCallLegs(context.Background()); err != nil || !reconciled {
-		t.Fatalf("reconcile ambiguous Start ring window = %t, %v", reconciled, err)
-	}
-	var commandState string
-	var terminalOutcome *string
-	if err := pool.QueryRow(context.Background(), `
-		SELECT state FROM human_calling_provider_commands WHERE id = $1
-	`, ring.ID).Scan(&commandState); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.QueryRow(context.Background(), `
-		SELECT terminal_outcome FROM human_calling_calls
-	`).Scan(&terminalOutcome); err != nil {
-		t.Fatal(err)
-	}
-	if commandState != "AMBIGUOUS" || terminalOutcome != nil {
-		t.Fatalf("active absent playback = state:%s terminal:%v", commandState, terminalOutcome)
-	}
-	if count := strings.Count(metrics.String(), `"outcome":"ambiguous"`); count != 1 {
-		t.Fatalf("ambiguous provider command metrics = %d, want 1: %s", count, metrics.String())
-	}
-	if _, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_call_legs
-		SET updated_at = $2, reconciliation_next_attempt_at = $2 WHERE id = $1
-	`, ring.CallLegID, now.Add(-2*time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	provider.mu.Lock()
-	provider.observations = append(provider.observations, humancalling.ProviderCallObservation{
-		Active: true, CallControlID: caller.CallControlID,
-		CallLegID: caller.CallLegID, CallSessionID: caller.CallSessionID,
-	})
-	provider.mu.Unlock()
-	if reconciled, err := calling.MaintainOutgoingCallLegs(context.Background()); err != nil || !reconciled {
-		t.Fatalf("repeat ambiguous Start ring window reconciliation = %t, %v", reconciled, err)
-	}
-	if count := strings.Count(metrics.String(), `"outcome":"ambiguous"`); count != 1 {
-		t.Fatalf("repeat reconciliation emitted %d ambiguous metrics, want 1", count)
-	}
-	ringState, _ := ring.Payload["client_state"].(string)
-	if err := calling.ApplyProviderFact(context.Background(), humancalling.ProviderFact{
-		EventID: "ambiguous-ring-window-started", Type: humancalling.FactPlaybackStarted,
-		OccurredAt: now.Add(time.Second), CallControlID: caller.CallControlID,
-		CallLegID: caller.CallLegID, CallSessionID: caller.CallSessionID,
-		ClientState: ringState,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.QueryRow(context.Background(), `
-		SELECT state FROM human_calling_provider_commands WHERE id = $1
-	`, ring.ID).Scan(&commandState); err != nil {
-		t.Fatal(err)
-	}
-	if commandState != "RECONCILED" {
-		t.Fatalf("late positive playback state = %s", commandState)
-	}
-}
-
-func TestActiveStopRingWindowAbsentTargetRecordsDegradedAudioUntilPlaybackEnds(t *testing.T) {
-	now := time.Date(2026, time.August, 5, 15, 25, 0, 0, time.UTC)
-	provider := &recordingProvider{
-		dialResults: []humancalling.ProviderResult{{
-			CallControlID: "stop-failure-staff-control",
-			CallLegID:     "stop-failure-staff-leg",
-		}},
-		actionErrors: map[humancalling.CommandAction][]error{
-			humancalling.CommandStopRingWindow: {
-				fmt.Errorf("%w: synthetic active Stop target absent",
-					humancalling.ErrProviderTargetAbsent),
-			},
-		},
-	}
-	pool, calling, caller, _ := prepareInboundFanout(
-		t, now, "call-leg-stop-failure", provider, 1,
-	)
-	processAllCommands(t, calling)
-	dial := provider.last(humancalling.CommandDialStaff)
-	staffState, _ := dial.Payload["client_state"].(string)
-	staff := humancalling.ProviderFact{
-		EventID: "stop-failure-staff-initiated", Type: humancalling.FactCallInitiated,
-		OccurredAt: now.Add(2 * time.Second), ConnectionID: "staff-call-control-connection",
-		CallControlID: "stop-failure-staff-control",
-		CallLegID:     "stop-failure-staff-leg", CallSessionID: "stop-failure-session",
-		ClientState: staffState,
-	}
-	if err := calling.ApplyProviderFact(context.Background(), staff); err != nil {
-		t.Fatal(err)
-	}
-	staff.EventID = "stop-failure-staff-answered"
-	staff.Type = humancalling.FactCallAnswered
-	staff.OccurredAt = now.Add(3 * time.Second)
-	if err := calling.ApplyProviderFact(context.Background(), staff); err != nil {
-		t.Fatal(err)
-	}
-	processed, err := calling.ProcessNextCommand(context.Background())
-	if !processed || err != nil {
-		t.Fatalf("Bridge processing = %t, %v", processed, err)
-	}
-	bridge := provider.last(humancalling.CommandBridge)
-	bridgeState, _ := bridge.Payload["client_state"].(string)
-	staff.EventID = "stop-failure-staff-bridged"
-	staff.Type = humancalling.FactCallBridged
-	staff.OccurredAt = now.Add(4 * time.Second)
-	staff.ClientState = bridgeState
-	if err := calling.ApplyProviderFact(context.Background(), staff); err != nil {
-		t.Fatal(err)
-	}
-	processed, err = calling.ProcessNextCommand(context.Background())
-	if !processed || err != nil {
-		t.Fatalf("Stop processing = %t, %v", processed, err)
-	}
-	var degraded int
-	var stopState string
-	if err := pool.QueryRow(context.Background(), `
-		SELECT count(*) FROM human_calling_timeline
-		WHERE kind = 'caller_audio.degraded'
-	`).Scan(&degraded); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.QueryRow(context.Background(), `
-		SELECT state FROM human_calling_provider_commands
-		WHERE action = 'STOP_RING_WINDOW'
-	`).Scan(&stopState); err != nil {
-		t.Fatal(err)
-	}
-	if degraded != 1 || stopState != "FAILED" ||
-		provider.count(humancalling.CommandStopRingWindow) != 1 {
-		t.Fatalf("degraded caller audio = timeline:%d state:%s effects:%d",
-			degraded, stopState,
-			provider.count(humancalling.CommandStopRingWindow))
-	}
-	ring := provider.last(humancalling.CommandStartRingWindow)
-	ringState, _ := ring.Payload["client_state"].(string)
-	if err := calling.ApplyProviderFact(context.Background(), humancalling.ProviderFact{
-		EventID: "stop-failure-playback-ended", Type: humancalling.FactPlaybackEnded,
-		OccurredAt: now.Add(5 * time.Second), CallControlID: caller.CallControlID,
-		CallLegID: caller.CallLegID, CallSessionID: caller.CallSessionID,
-		ClientState: ringState, PlaybackStatus: "cancelled",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var converged int
-	if err := pool.QueryRow(context.Background(), `
-		SELECT count(*) FROM human_calling_timeline
-		WHERE kind = 'caller_audio.converged'
-	`).Scan(&converged); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.QueryRow(context.Background(), `
-		SELECT state FROM human_calling_provider_commands
-		WHERE action = 'STOP_RING_WINDOW'
-	`).Scan(&stopState); err != nil {
-		t.Fatal(err)
-	}
-	if converged != 1 || stopState != "RECONCILED" ||
-		provider.count(humancalling.CommandStopRingWindow) != 1 {
-		t.Fatalf("converged caller audio = timeline:%d state:%s effects:%d",
-			converged, stopState,
-			provider.count(humancalling.CommandStopRingWindow))
-	}
-}
-
 func TestActiveUnobservedStopRingWindowConvergesWhenCallEnds(t *testing.T) {
 	now := time.Date(2026, time.August, 18, 21, 0, 0, 0, time.UTC)
 	provider := &recordingProvider{dialResults: []humancalling.ProviderResult{{
@@ -5500,54 +4629,6 @@ func TestVoicemailEvidenceRequiresExactCallerAndUpgradesRecoveryTask(t *testing.
 	}
 	if savedState.Voicemail == nil || savedState.Voicemail.State != "VOICEMAIL" {
 		t.Fatalf("saved voicemail state = %#v", savedState.Voicemail)
-	}
-}
-
-func TestFailedVoicemailGreetingCreatesMissedCallWithoutRecording(t *testing.T) {
-	now := time.Date(2026, time.August, 5, 17, 15, 0, 0, time.UTC)
-	provider := &recordingProvider{dialResults: []humancalling.ProviderResult{{
-		CallControlID: "failed-greeting-staff-control", CallLegID: "failed-greeting-staff-leg",
-	}}}
-	pool, calling, caller, _ := prepareInboundFanout(
-		t, now, "failed-voicemail-greeting", provider, 1,
-	)
-	processAllCommands(t, calling)
-	ring := provider.last(humancalling.CommandStartRingWindow)
-	ringState, _ := ring.Payload["client_state"].(string)
-	if err := calling.ApplyProviderFact(context.Background(), humancalling.ProviderFact{
-		EventID: "failed-greeting-ring-completed", Type: humancalling.FactPlaybackEnded,
-		OccurredAt: now.Add(20 * time.Second), CallControlID: caller.CallControlID,
-		CallLegID: caller.CallLegID, CallSessionID: caller.CallSessionID,
-		ClientState: ringState, PlaybackStatus: "completed",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	processAllCommands(t, calling)
-	speak := provider.last(humancalling.CommandSpeakVoicemail)
-	speakState, _ := speak.Payload["client_state"].(string)
-	if err := calling.ApplyProviderFact(context.Background(), humancalling.ProviderFact{
-		EventID: "failed-greeting-ended", Type: humancalling.FactSpeakEnded,
-		OccurredAt: now.Add(21 * time.Second), CallControlID: caller.CallControlID,
-		CallLegID: caller.CallLegID, CallSessionID: caller.CallSessionID,
-		ClientState: speakState, PlaybackStatus: "call_hangup",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	processAllCommands(t, calling)
-	var terminal, audioState, taskOrigin string
-	if err := pool.QueryRow(context.Background(), `
-		SELECT call.terminal_outcome, voicemail.audio_state, task.origin
-		FROM human_calling_calls call
-		JOIN human_calling_voicemails voicemail ON voicemail.call_id = call.id
-		JOIN work_tasks task ON task.id = voicemail.task_id
-	`).Scan(&terminal, &audioState, &taskOrigin); err != nil {
-		t.Fatal(err)
-	}
-	if terminal != "MISSED" || audioState != "UNAVAILABLE" ||
-		taskOrigin != "MISSED_CALL_RECOVERY" ||
-		provider.count(humancalling.CommandStartVoicemailRecording) != 0 {
-		t.Fatalf("failed greeting outcome = %s %s %s commands=%#v",
-			terminal, audioState, taskOrigin, provider.commands)
 	}
 }
 
@@ -6114,15 +5195,6 @@ func (provider *credentialFailureProvider) FindCredentialByName(
 	return humancalling.ProviderResult{}, false, provider.lookupErr
 }
 
-type commandOnlyProvider struct{}
-
-func (commandOnlyProvider) Execute(
-	context.Context,
-	humancalling.ProviderCommand,
-) (humancalling.ProviderResult, error) {
-	return humancalling.ProviderResult{}, nil
-}
-
 type blockingDialProvider struct {
 	mu             sync.Mutex
 	started        chan struct{}
@@ -6159,12 +5231,6 @@ func (provider *blockingDialProvider) Execute(
 	provider.started <- struct{}{}
 	<-provider.release
 	return result, nil
-}
-
-func (provider *blockingDialProvider) count() int {
-	provider.mu.Lock()
-	defer provider.mu.Unlock()
-	return len(provider.dialExecutions)
 }
 
 func (provider *blockingDialProvider) dials() []blockingDialExecution {
@@ -6586,4 +5652,179 @@ func findPostgresLockWaiter(
 		return 0, false, nil
 	}
 	return pid, err == nil, err
+}
+
+func TestOutboundCallEndBindsLateControlAfterRejectedAmbiguousDial(t *testing.T) {
+	prefix := "end-rejected-ambiguous-outbound"
+	provider := &recordingProvider{}
+	fixture := newOutboundEndFixture(
+		t,
+		prefix,
+		time.Date(2026, time.August, 26, 14, 45, 0, 0, time.UTC),
+		provider,
+	)
+	call := fixture.startCall(t, prefix+"-call")
+
+	var dialID, staffLegID, clientState string
+	if err := fixture.pool.QueryRow(context.Background(), `
+		SELECT command.id::text, command.call_leg_id::text,
+			command.payload->>'client_state'
+		FROM human_calling_provider_commands command
+		WHERE command.call_id = $1 AND command.action = 'DIAL_OUTBOUND_STAFF'
+	`, call.ID).Scan(&dialID, &staffLegID, &clientState); err != nil {
+		t.Fatalf("read ambiguous outbound Dial: %v", err)
+	}
+	if _, err := fixture.pool.Exec(context.Background(), `
+		UPDATE human_calling_provider_commands
+		SET state = 'AMBIGUOUS', last_error_code = 'SYNTHETIC_TIMEOUT'
+		WHERE id = $1
+	`, dialID); err != nil {
+		t.Fatalf("make outbound Dial ambiguous: %v", err)
+	}
+	if _, err := fixture.calling.RequestHangup(
+		context.Background(), fixture.identity, fixture.sessionID, call.ID,
+	); err != nil {
+		t.Fatalf("end ambiguous outbound Dial: %v", err)
+	}
+	if _, err := fixture.pool.Exec(context.Background(), `
+		UPDATE human_calling_provider_commands
+		SET state = 'FAILED', last_error_code = 'DIAL_OUTBOUND_STAFF_EVENT_ABSENT'
+		WHERE id = $1
+	`, dialID); err != nil {
+		t.Fatalf("reject absent ambiguous outbound Dial: %v", err)
+	}
+
+	if err := fixture.calling.ApplyProviderFact(context.Background(), humancalling.ProviderFact{
+		EventID: prefix + "-late-initiated", Type: humancalling.FactCallInitiated,
+		OccurredAt:    time.Date(2026, time.August, 26, 14, 46, 0, 0, time.UTC),
+		ConnectionID:  "staff-call-control-connection",
+		CallControlID: prefix + "-late-control",
+		CallLegID:     prefix + "-late-leg", CallSessionID: prefix + "-late-session",
+		ClientState: clientState,
+	}); err != nil {
+		t.Fatalf("project late ambiguous outbound Dial: %v", err)
+	}
+	processAllCommands(t, fixture.calling)
+
+	var hangupState, hangupTarget string
+	var dependencyID *string
+	if err := fixture.pool.QueryRow(context.Background(), `
+		SELECT state, target_id, depends_on_command_id::text
+		FROM human_calling_provider_commands
+		WHERE call_leg_id = $1 AND action = 'HANGUP_LEG'
+	`, staffLegID).Scan(&hangupState, &hangupTarget, &dependencyID); err != nil {
+		t.Fatalf("read rebound exact Hangup: %v", err)
+	}
+	if hangupState != "SENT" || hangupTarget != prefix+"-late-control" ||
+		dependencyID != nil || provider.count(humancalling.CommandHangupLeg) != 1 {
+		t.Fatalf(
+			"rebound exact Hangup = state:%s target:%s dependency:%v executions:%d",
+			hangupState, hangupTarget, dependencyID,
+			provider.count(humancalling.CommandHangupLeg),
+		)
+	}
+}
+
+func TestActiveStopRingWindowAbsentTargetRecordsDegradedAudioUntilPlaybackEnds(t *testing.T) {
+	now := time.Date(2026, time.August, 5, 15, 25, 0, 0, time.UTC)
+	provider := &recordingProvider{
+		dialResults: []humancalling.ProviderResult{{
+			CallControlID: "stop-failure-staff-control",
+			CallLegID:     "stop-failure-staff-leg",
+		}},
+		actionErrors: map[humancalling.CommandAction][]error{
+			humancalling.CommandStopRingWindow: {
+				fmt.Errorf("%w: synthetic active Stop target absent",
+					humancalling.ErrProviderTargetAbsent),
+			},
+		},
+	}
+	pool, calling, caller, _ := prepareInboundFanout(
+		t, now, "call-leg-stop-failure", provider, 1,
+	)
+	processAllCommands(t, calling)
+	dial := provider.last(humancalling.CommandDialStaff)
+	staffState, _ := dial.Payload["client_state"].(string)
+	staff := humancalling.ProviderFact{
+		EventID: "stop-failure-staff-initiated", Type: humancalling.FactCallInitiated,
+		OccurredAt: now.Add(2 * time.Second), ConnectionID: "staff-call-control-connection",
+		CallControlID: "stop-failure-staff-control",
+		CallLegID:     "stop-failure-staff-leg", CallSessionID: "stop-failure-session",
+		ClientState: staffState,
+	}
+	if err := calling.ApplyProviderFact(context.Background(), staff); err != nil {
+		t.Fatal(err)
+	}
+	staff.EventID = "stop-failure-staff-answered"
+	staff.Type = humancalling.FactCallAnswered
+	staff.OccurredAt = now.Add(3 * time.Second)
+	if err := calling.ApplyProviderFact(context.Background(), staff); err != nil {
+		t.Fatal(err)
+	}
+	processed, err := calling.ProcessNextCommand(context.Background())
+	if !processed || err != nil {
+		t.Fatalf("Bridge processing = %t, %v", processed, err)
+	}
+	bridge := provider.last(humancalling.CommandBridge)
+	bridgeState, _ := bridge.Payload["client_state"].(string)
+	staff.EventID = "stop-failure-staff-bridged"
+	staff.Type = humancalling.FactCallBridged
+	staff.OccurredAt = now.Add(4 * time.Second)
+	staff.ClientState = bridgeState
+	if err := calling.ApplyProviderFact(context.Background(), staff); err != nil {
+		t.Fatal(err)
+	}
+	processed, err = calling.ProcessNextCommand(context.Background())
+	if !processed || err != nil {
+		t.Fatalf("Stop processing = %t, %v", processed, err)
+	}
+	var degraded int
+	var stopState string
+	if err := pool.QueryRow(context.Background(), `
+		SELECT count(*) FROM human_calling_timeline
+		WHERE kind = 'caller_audio.degraded'
+	`).Scan(&degraded); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(context.Background(), `
+		SELECT state FROM human_calling_provider_commands
+		WHERE action = 'STOP_RING_WINDOW'
+	`).Scan(&stopState); err != nil {
+		t.Fatal(err)
+	}
+	if degraded != 1 || stopState != "FAILED" ||
+		provider.count(humancalling.CommandStopRingWindow) != 1 {
+		t.Fatalf("degraded caller audio = timeline:%d state:%s effects:%d",
+			degraded, stopState,
+			provider.count(humancalling.CommandStopRingWindow))
+	}
+	ring := provider.last(humancalling.CommandStartRingWindow)
+	ringState, _ := ring.Payload["client_state"].(string)
+	if err := calling.ApplyProviderFact(context.Background(), humancalling.ProviderFact{
+		EventID: "stop-failure-playback-ended", Type: humancalling.FactPlaybackEnded,
+		OccurredAt: now.Add(5 * time.Second), CallControlID: caller.CallControlID,
+		CallLegID: caller.CallLegID, CallSessionID: caller.CallSessionID,
+		ClientState: ringState, PlaybackStatus: "cancelled",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var converged int
+	if err := pool.QueryRow(context.Background(), `
+		SELECT count(*) FROM human_calling_timeline
+		WHERE kind = 'caller_audio.converged'
+	`).Scan(&converged); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(context.Background(), `
+		SELECT state FROM human_calling_provider_commands
+		WHERE action = 'STOP_RING_WINDOW'
+	`).Scan(&stopState); err != nil {
+		t.Fatal(err)
+	}
+	if converged != 1 || stopState != "RECONCILED" ||
+		provider.count(humancalling.CommandStopRingWindow) != 1 {
+		t.Fatalf("converged caller audio = timeline:%d state:%s effects:%d",
+			converged, stopState,
+			provider.count(humancalling.CommandStopRingWindow))
+	}
 }

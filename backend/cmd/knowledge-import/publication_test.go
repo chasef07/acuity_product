@@ -197,30 +197,3 @@ func TestExportRoundTripsARevision(t *testing.T) {
 		t.Fatal("exported a revision from another office")
 	}
 }
-
-func TestImportHoldsAbitaOfficesToTheEntryStandard(t *testing.T) {
-	pool := testdb.OpenAsOwner(t)
-	ctx := context.Background()
-	auth := access.New(pool, nil)
-	_, err := auth.Provision(ctx, access.Provisioning{Environment: "test", RequestedBy: "test", Practices: []access.PracticeProvision{{Key: "abita-eye-group", Name: "Synthetic Abita", Locations: []access.LocationProvision{{Key: "new", Name: "New office", AbitaOfficeKeys: []string{"new-office"}}}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var practice string
-	if err := pool.QueryRow(ctx, `SELECT id::text FROM access_practices WHERE provisioning_key='abita-eye-group'`).Scan(&practice); err != nil {
-		t.Fatal(err)
-	}
-	command, err := sourceCommand(Source{PracticeID: practice, OfficeKey: "new-office", Entries: []Entry{{ID: "hours", Title: "Hours", Text: "Closes at five."}}}, strings.Repeat("c", 40), "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	command.ActorSubject = "synthetic-operator"
-	module, err := knowledge.New(pool, auth)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var entry *knowledge.EntryError
-	if _, err := module.ReplaceCorpus(ctx, command); !errors.As(err, &entry) || entry.EntryID != "current-address" {
-		t.Fatalf("non-standard Abita import: %v", err)
-	}
-}

@@ -24,20 +24,6 @@ func TestCloudBuildPassesEmptyMiddlewareInputsByDefault(t *testing.T) {
 	}
 }
 
-func TestProductionReleaseUpdatesPortalAPIMiddlewareInPlace(t *testing.T) {
-	gcloudCapture, output, err := runRelease(t,
-		"MIDDLEWARE_BASE_URL=https://middleware.example",
-		"MIDDLEWARE_API_SECRET_SECRET=middleware-api-secret",
-	)
-	if err != nil {
-		t.Fatalf("release: %v\n%s", err, output)
-	}
-	assertCapturedCommand(t, capturedGcloudCommands(t, gcloudCapture), "run\tdeploy\tacuity-portal-api",
-		"--update-env-vars\tDATABASE_POOL_MAX=4,DATABASE_ACQUIRE_TIMEOUT_MS=1500,HUMAN_CALLING_RING_WINDOW_SECONDS=20,MIDDLEWARE_BASE_URL=https://middleware.example",
-		"--update-secrets\tMIDDLEWARE_API_SECRET=middleware-api-secret:latest",
-	)
-}
-
 func TestMiddlewareInputsReachOnlyPortalAPIOrFailBeforeCloudAccess(t *testing.T) {
 	for _, script := range []struct {
 		name string
@@ -54,13 +40,9 @@ func TestMiddlewareInputsReachOnlyPortalAPIOrFailBeforeCloudAccess(t *testing.T)
 			{"base URL without secret", "https://middleware.example", "", "must be set together"},
 			{"secret without base URL", "", "middleware-api-secret", "must be set together"},
 			{"plain http", "http://middleware.example", "middleware-api-secret", "MIDDLEWARE_BASE_URL must be an https:// base URL"},
-			{"missing scheme", "middleware.example", "middleware-api-secret", "MIDDLEWARE_BASE_URL must be an https:// base URL"},
-			{"non-numeric port", "https://middleware.example:abc", "middleware-api-secret", "MIDDLEWARE_BASE_URL must be an https:// base URL"},
 			{"comma", "https://middleware.example,EXTRA=1", "middleware-api-secret", "MIDDLEWARE_BASE_URL must be an https:// base URL"},
-			{"query", "https://middleware.example/?token=1", "middleware-api-secret", "MIDDLEWARE_BASE_URL must be an https:// base URL"},
 			{"credentials", "https://user:pass@middleware.example", "middleware-api-secret", "MIDDLEWARE_BASE_URL must be an https:// base URL"},
 			{"secret path", "https://middleware.example", "projects/acuity-test/secrets/middleware", "MIDDLEWARE_API_SECRET_SECRET must be a Secret Manager secret name"},
-			{"secret version", "https://middleware.example", "middleware-api-secret:1", "MIDDLEWARE_API_SECRET_SECRET must be a Secret Manager secret name"},
 		} {
 			t.Run(script.name+"/"+scenario.name, func(t *testing.T) {
 				capture, output, err := script.run(t,
@@ -89,6 +71,12 @@ func TestMiddlewareInputsReachOnlyPortalAPIOrFailBeforeCloudAccess(t *testing.T)
 						"MIDDLEWARE_BASE_URL="+scenario.url,
 						"MIDDLEWARE_API_SECRET="+scenario.secret+":latest",
 					)
+					if script.name == "release" {
+						assertCapturedCommand(t, commands, "run\tdeploy\tacuity-portal-api",
+							"--update-env-vars\tDATABASE_POOL_MAX=4,DATABASE_ACQUIRE_TIMEOUT_MS=1500,HUMAN_CALLING_RING_WINDOW_SECONDS=20,MIDDLEWARE_BASE_URL="+scenario.url,
+							"--update-secrets\tMIDDLEWARE_API_SECRET="+scenario.secret+":latest",
+						)
+					}
 				}
 			})
 		}

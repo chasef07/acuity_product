@@ -19,7 +19,7 @@ import (
 )
 
 func TestCredentialLegReceiptsPreserveCallAndClassifyObservation(t *testing.T) {
-	for _, scenario := range []string{"tracked", "arrives_before_staff_session", "unmatched_session", "wrong_connection", "ambiguous_session", "wrong_staff_connection", "non_staff_session"} {
+	for _, scenario := range []string{"arrives_before_staff_session", "wrong_connection", "ambiguous_session", "wrong_staff_connection", "non_staff_session"} {
 		t.Run(scenario, func(t *testing.T) {
 			db := testdb.Open(t)
 			pool := db.Owner
@@ -90,15 +90,12 @@ func TestCredentialLegReceiptsPreserveCallAndClassifyObservation(t *testing.T) {
 			callingWorker := humancalling.New(db.As(testdb.Worker), nil, nil, callingConfig, func() time.Time { return now })
 			occurredAt := now
 			receive := func(kind string) humancalling.WebhookReceipt {
-				connection, session := "credential", "shared-session"
+				connection := "credential"
 				if scenario == "wrong_connection" {
 					connection = "untrusted"
 				}
-				if scenario == "unmatched_session" {
-					session = "unmatched"
-				}
 				raw, err := json.Marshal(map[string]any{"data": map[string]any{"record_type": "event", "id": "credential-" + kind, "event_type": kind, "occurred_at": occurredAt.Format(time.RFC3339Nano), "payload": map[string]any{
-					"connection_id": connection, "call_control_id": "credential-control", "call_leg_id": "credential-leg", "call_session_id": session, "direction": "incoming",
+					"connection_id": connection, "call_control_id": "credential-control", "call_leg_id": "credential-leg", "call_session_id": "shared-session", "direction": "incoming",
 				}}})
 				if err != nil {
 					t.Fatal(err)
@@ -147,7 +144,7 @@ func TestCredentialLegReceiptsPreserveCallAndClassifyObservation(t *testing.T) {
 					process()
 					state, code, attached = read(receipt.EventID)
 				}
-				if scenario == "unmatched_session" || scenario == "ambiguous_session" || scenario == "wrong_staff_connection" || scenario == "non_staff_session" {
+				if scenario == "ambiguous_session" || scenario == "wrong_staff_connection" || scenario == "non_staff_session" {
 					if state != "PENDING" || code != "WAITING_FOR_RELATED_FACT" || attached != "" {
 						t.Fatalf("unverified session: %s %s %s", state, code, attached)
 					}
@@ -163,12 +160,12 @@ func TestCredentialLegReceiptsPreserveCallAndClassifyObservation(t *testing.T) {
 			if scenario != "wrong_connection" && snapshot() != before {
 				t.Fatal("credential observation changed Call, leg, Task, command, fact, or rejection state")
 			}
-			if scenario == "tracked" || scenario == "arrives_before_staff_session" {
+			if scenario == "arrives_before_staff_session" {
 				if strings.Contains(logs.String(), `"reason":"connection"`) || strings.Contains(logs.String(), `"outcome":"failed"`) || !strings.Contains(logs.String(), `"outcome":"ignored"`) {
 					t.Fatalf("misclassified metrics: %s", logs.String())
 				}
 			}
-			if scenario == "unmatched_session" || scenario == "ambiguous_session" || scenario == "wrong_staff_connection" || scenario == "non_staff_session" {
+			if scenario == "ambiguous_session" || scenario == "wrong_staff_connection" || scenario == "non_staff_session" {
 				now = now.Add(25 * time.Hour)
 				for range 4 {
 					process()

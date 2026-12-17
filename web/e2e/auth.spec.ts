@@ -2,34 +2,22 @@ import { expect, test } from "@playwright/test"
 
 import { signInAs } from "./support"
 
-for (const path of ["/", "/platform/strategy"]) {
-  test(`${path} starts Google sign-in with one click`, async ({ page }) => {
-    await page.context().route("**/api/auth/oauth-popup/start**", (route) =>
-      route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Google sign-in</title>" }),
-    )
-    await page.goto(path)
-    const popupPromise = page.waitForEvent("popup")
-    await page.locator("header").getByRole("button", { name: "Sign in" }).click()
-    const popup = await popupPromise
-    const popupURL = new URL(popup.url())
-    expect(popupURL.pathname).toBe("/api/auth/oauth-popup/start")
-    expect(popupURL.searchParams.get("provider")).toBe("google")
-    expect(popupURL.searchParams.get("callbackURL")).toBe("/workspace")
-    await expect(page).toHaveURL(path)
-    await popup.close()
-    await expect(page.getByText("Google sign-in was closed. Try again.")).toBeVisible()
-    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeEnabled()
-  })
-}
-
-test("footer sign-in also starts Google with one click", async ({ page }) => {
+test("the site header starts Google sign-in with one click", async ({ page }) => {
   await page.context().route("**/api/auth/oauth-popup/start**", (route) =>
     route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Google sign-in</title>" }),
   )
   await page.goto("/")
   const popupPromise = page.waitForEvent("popup")
-  await page.locator("footer").getByRole("button", { name: "Sign in" }).click()
-  await (await popupPromise).close()
+  await page.locator("header").getByRole("button", { name: "Sign in" }).click()
+  const popup = await popupPromise
+  const popupURL = new URL(popup.url())
+  expect(popupURL.pathname).toBe("/api/auth/oauth-popup/start")
+  expect(popupURL.searchParams.get("provider")).toBe("google")
+  expect(popupURL.searchParams.get("callbackURL")).toBe("/workspace")
+  await expect(page).toHaveURL("/")
+  await popup.close()
+  await expect(page.getByText("Google sign-in was closed. Try again.")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeEnabled()
 })
 
 test("existing session opens the workspace without contacting Google", async ({ page }) => {

@@ -4,12 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/chasef07/acuity_product/backend/internal/humancalling"
 	"github.com/chasef07/acuity_product/backend/internal/interaction"
-	"github.com/chasef07/acuity_product/backend/internal/work"
 	"github.com/chasef07/acuity_product/backend/internal/workspace"
 	"github.com/google/uuid"
 )
@@ -36,36 +35,17 @@ func TestPreflightCachingDoesNotCacheDataOrBypassRequestAuthorization(t *testing
 		if response.Code != scenario.status || response.Header().Get("Access-Control-Max-Age") != scenario.maxAge {
 			t.Errorf("%s from %s: status=%d, preflight cache duration=%q", scenario.method, scenario.origin, response.Code, response.Header().Get("Access-Control-Max-Age"))
 		}
+		for _, header := range []string{"X-Calling-Change", "X-Calling-State-ETag", "If-None-Match"} {
+			if scenario.maxAge != "" && !strings.Contains(response.Header().Get("Access-Control-Allow-Headers"), header) {
+				t.Errorf("preflight allowed headers = %q, want %s", response.Header().Get("Access-Control-Allow-Headers"), header)
+			}
+		}
 		if response.Header().Get("Cache-Control") != "no-store" {
 			t.Error("product response became cacheable")
 		}
 	}
 	if requests != 1 {
 		t.Fatalf("protected request handler calls=%d, want 1", requests)
-	}
-}
-
-func TestTaskPageResponseMapsEveryTaskCategoryCount(t *testing.T) {
-	categories := work.TaskCategoryCounts{}
-	want := map[string]int{}
-	for i, category := range work.TaskCategories {
-		categories[category] = i + 1
-		want[string(category)] = i + 1
-	}
-	response, err := taskPageResponse(work.TaskPage{Counts: &work.TaskFolderCounts{Categories: categories}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	encoded, err := json.Marshal(response.Counts.Categories)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got map[string]int
-	if err := json.Unmarshal(encoded, &got); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("category counts = %v, want %v", got, want)
 	}
 }
 

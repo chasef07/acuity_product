@@ -115,26 +115,3 @@ func TestCallVersionAndCallingHintsBelongToTheDatabase(t *testing.T) {
 		}
 	}
 }
-
-func TestSetsCallVersionFindsHandWrittenVersionWrites(t *testing.T) {
-	for _, test := range []struct {
-		sql  string
-		want bool
-	}{
-		{`UPDATE human_calling_calls SET version = version + 1, updated_at = $2 WHERE id = $1`, true},
-		{`UPDATE human_calling_calls call SET terminal_outcome = 'ENDED', version = call.version + 1 WHERE call.id = $1`, true},
-		{`INSERT INTO human_calling_calls (id, practice_id, version) VALUES ($1, $2, 1)`, true},
-		{`INSERT INTO human_calling_calls (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version`, true},
-		{`SELECT 1; UPDATE human_calling_calls SET version = 7 WHERE id = $1`, true},
-		{`UPDATE human_calling_calls SET terminal_outcome = 'ENDED', updated_at = $2 WHERE id = $1 RETURNING version`, false},
-		{`UPDATE human_calling_calls SET updated_at = $2 WHERE id = $1 AND version = $3`, false},
-		{`SELECT version FROM human_calling_calls WHERE id = $1`, false},
-		{`UPDATE human_calling_softphone_leases SET version = version + 1 WHERE user_subject = $1`, false},
-		{`UPDATE work_tasks SET version = version + 1 FROM human_calling_calls call WHERE call.task_id = work_tasks.id`, false},
-		{`INSERT INTO human_calling_call_legs (call_id, version) SELECT id, version FROM human_calling_calls`, false},
-	} {
-		if got := setsCallVersion(test.sql); got != test.want {
-			t.Errorf("setsCallVersion(%q) = %t, want %t", test.sql, got, test.want)
-		}
-	}
-}

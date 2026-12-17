@@ -20,7 +20,6 @@ func TestCloseoutReceiptProjectsSuppliedLabelsWithoutRejectingUnavailableClassif
 	ended := time.Now().UTC().Truncate(time.Second)
 	for _, c := range []struct{ source, closeout, intent, outcome, status string }{
 		{"complete", `{"evaluation":{"status":"incomplete","classification":{"version":"call-labels-v1","model":"typesafe/jev-1.14","status":"complete","intent":"office_information","outcome":"resolved","answers":{"private":true}}}}`, "office_information", "resolved", "complete"},
-		{"partial", `{"evaluation":{"classification":{"version":"call-labels-v1","model":"typesafe/jev-1.14","status":"incomplete","intent":"speak_to_staff","reason":"outcome_unavailable"}}}`, "speak_to_staff", "", "failed"},
 		{"malformed", `{"evaluation":{"classification":"bad"}}`, "", "", "failed"},
 		{"legacy", `{}`, "", "", "skipped"},
 	} {

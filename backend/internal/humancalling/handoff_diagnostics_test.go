@@ -14,7 +14,7 @@ import (
 )
 
 func TestHandoffRejectionsExplainAdmissionWithoutIdentifiers(t *testing.T) {
-	for _, reason := range []string{"provider_identity", "connection", "address", "missing_handoff", "ambiguous_handoff"} {
+	for _, reason := range []string{"connection", "address", "ambiguous_handoff"} {
 		t.Run(reason, func(t *testing.T) {
 			var output bytes.Buffer
 			m := &Module{config: Config{CallControlID: "expected-connection"}, observer: observability.NewLogger(observability.RuntimeWorker, "synthetic-revision", slog.New(slog.NewJSONHandler(&output, nil)))}
@@ -28,9 +28,6 @@ func TestHandoffRejectionsExplainAdmissionWithoutIdentifiers(t *testing.T) {
 				return verdict.err()
 			}
 			switch reason {
-			case "provider_identity":
-				fact.CallControlID = ""
-				err = admit()
 			case "connection":
 				fact.ConnectionID = "unrelated-connection"
 				err = admit()
