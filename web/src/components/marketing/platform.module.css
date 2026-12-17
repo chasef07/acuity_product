@@ -890,3 +890,56 @@
     transition: none;
   }
 }
+
+.compareTableWrap {
+  margin-top: clamp(32px, 4vw, 48px);
+  overflow-x: auto;
+}
+
+.compareTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.compareTable th,
+.compareTable td {
+  padding: 16px 20px;
+  border-top: 1px solid var(--marketing-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.compareTable thead th {
+  border-top: 0;
+  font-weight: 500;
+}
+
+.compareTable tbody th {
+  font-weight: 500;
+}
+
+.compareTable td {
+  color: var(--marketing-ink-soft);
+}
+
+.faqList {
+  margin: clamp(32px, 4vw, 48px) 0 0;
+  max-width: 820px;
+}
+
+.faqList div {
+  padding: 20px 0;
+  border-top: 1px solid var(--marketing-line);
+}
+
+.faqList dt {
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.faqList dd {
+  margin: 8px 0 0;
+  color: var(--marketing-ink-soft);
+  line-height: 1.55;
+}

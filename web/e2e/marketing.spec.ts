@@ -31,15 +31,9 @@ test("retired commercial routes and their legacy aliases return 404", async ({
   request,
 }) => {
   for (const route of [
-    "/ai-receptionist-for-ophthalmology",
     "/ai-receptionist-vs-medical-answering-service",
     "/case-studies/ophthalmology-patient-access",
-    "/faq",
     "/specialties/ophthalmology",
-    "/ophthalmology-answering-service",
-    "/after-hours-answering-service-ophthalmology",
-    "/insights/best-ai-answering-service-ophthalmology",
-    "/insights/ai-receptionist-vs-traditional-answering-service",
   ]) {
     expect((await request.get(route, { maxRedirects: 0 })).status()).toBe(404)
   }
@@ -53,6 +47,12 @@ test("legacy SEO routes redirect only to equivalent current pages", async ({ req
     ["/partners", "/integrations"],
     ["/partnerships", "/integrations"],
     ["/method", "/platform/strategy"],
+    ["/ai-receptionist-for-ophthalmology", "/ai-receptionist"],
+    ["/ophthalmology-answering-service", "/ai-receptionist"],
+    ["/after-hours-answering-service-ophthalmology", "/ai-receptionist"],
+    ["/insights/best-ai-answering-service-ophthalmology", "/ai-receptionist"],
+    ["/insights/ai-receptionist-vs-traditional-answering-service", "/ai-receptionist"],
+    ["/faq", "/ai-receptionist"],
   ] as const
 
   for (const [source, destination] of redirects) {
@@ -100,6 +100,7 @@ test("public pages expose canonical metadata and browser identity assets", async
 }) => {
   const publicPages = [
     "/",
+    "/ai-receptionist",
     "/integrations",
     "/integrations/stedi",
     "/integrations/advancedmd",

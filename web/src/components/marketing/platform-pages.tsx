@@ -636,3 +636,148 @@ export function StrategyPageContent() {
     </MarketingFrame>
   )
 }
+
+const aiReceptionistFaqs = [
+  {
+    question: "What is an AI receptionist for a medical practice?",
+    answer:
+      "An AI agent that answers your patient phone line, books appointments in your practice management system with your scheduling rules, and hands anything it can’t finish to your staff with the call and context attached.",
+  },
+  {
+    question: "Can it book directly into AdvancedMD?",
+    answer:
+      "Yes. Acuity is an AdvancedMD marketplace partner. Appointments are booked while the patient is on the phone, and each booking comes back from AdvancedMD with an appointment ID your team can check.",
+  },
+  {
+    question: "What happens when the AI can’t help a caller?",
+    answer:
+      "The agent transfers the call or creates a staff task with what the patient needs. Managers see transfers and follow-up tasks live in the Acuity workspace.",
+  },
+  {
+    question: "Does it replace my front desk?",
+    answer:
+      "No. It takes the routine and after-hours call volume so your staff can focus on the patients and requests that need a person.",
+  },
+  {
+    question: "How is patient information protected?",
+    answer:
+      "The safeguards we use are described on our Security, Privacy & HIPAA page.",
+  },
+] as const
+
+function FaqStructuredData() {
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: aiReceptionistFaqs.map(({ question, answer }) => ({
+      "@type": "Question",
+      name: question,
+      acceptedAnswer: { "@type": "Answer", text: answer },
+    })),
+  }
+
+  return (
+    <script
+      dangerouslySetInnerHTML={{
+        __html: JSON.stringify(structuredData).replace(/</g, "\\u003c"),
+      }}
+      type="application/ld+json"
+    />
+  )
+}
+
+export function AiReceptionistPageContent() {
+  return (
+    <MarketingFrame current="/ai-receptionist">
+      <FaqStructuredData />
+      <PageHero
+        plate="/marketing/plates/agents-hero.jpg"
+        eyebrow="AI Receptionist"
+        title="An AI receptionist built around how your practice runs."
+        lead="Acuity answers your patient line, books in your practice management system with your rules, and hands everything else to your staff with context. Built with your team, not configured from a template."
+      />
+
+      <section className={styles.section} aria-labelledby="receptionist-work">
+        <h2 className={styles.sectionTitle} id="receptionist-work">
+          What it handles
+        </h2>
+        <FeatureGrid
+          items={[
+            { icon: <CalendarCheck {...iconProps} />, title: "Scheduling", body: "New and existing patient appointments, reschedules, and cancellations, booked in your system." },
+            { icon: <MoonStar {...iconProps} />, title: "After hours", body: "Nights and weekends answered, with bookings made while the patient is on the phone." },
+            { icon: <BadgeCheck {...iconProps} />, title: "Insurance questions", body: "Callers hear whether you accept their plan, from the list your staff maintains." },
+            { icon: <Inbox {...iconProps} />, title: "Handoffs", body: "Anything the agent can’t finish becomes a staff task with the call attached." },
+            { icon: <MapPin {...iconProps} />, title: "Multi-location rules", body: "Books by provider, location, appointment type, plan, and specialty." },
+            { icon: <BarChart3 {...iconProps} />, title: "Live visibility", body: "Managers see call volume, transfers, and tasks as they happen, and update office information the same day." },
+          ]}
+        />
+      </section>
+
+      <section className={`${styles.section} ${styles.sectionCanvas}`} aria-labelledby="receptionist-compare">
+        <h2 className={styles.sectionTitle} id="receptionist-compare">
+          An answering service takes a message. An AI receptionist books the visit.
+        </h2>
+        <div className={styles.compareTableWrap}>
+          <table className={styles.compareTable}>
+            <thead>
+              <tr>
+                <th scope="col" />
+                <th scope="col">Answering service</th>
+                <th scope="col">Acuity AI receptionist</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Outcome of a call</th>
+                <td>A message for staff to return</td>
+                <td>An appointment in your system</td>
+              </tr>
+              <tr>
+                <th scope="row">Busy moments</th>
+                <td>One caller per person on shift</td>
+                <td>Many callers at once</td>
+              </tr>
+              <tr>
+                <th scope="row">Your scheduling rules</th>
+                <td>Written instructions</td>
+                <td>Built into the agent with your team</td>
+              </tr>
+              <tr>
+                <th scope="row">Visibility</th>
+                <td>Call logs</td>
+                <td>Every call, transfer, and task in one workspace</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <CaseStudies stories={stories} />
+
+      <section className={styles.section} aria-labelledby="faq">
+        <h2 className={styles.sectionTitle} id="faq">
+          Questions practices ask
+        </h2>
+        <dl className={styles.faqList}>
+          {aiReceptionistFaqs.map(({ question, answer }) => (
+            <div key={question}>
+              <dt>{question}</dt>
+              <dd>
+                {answer}
+                {question.startsWith("How is patient information") ? (
+                  <>
+                    {" "}
+                    <Link href="/security">Read the Security page</Link>.
+                  </>
+                ) : null}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <PlatformTrio current="/ai-receptionist" />
+      <CtaBand />
+    </MarketingFrame>
+  )
+}
