@@ -316,6 +316,7 @@ export function createWorkspaceProjection({
     patients: 0,
     completedTasks: 0,
   }
+  let windowExtensions = 0
   const windowLoads: Partial<Record<WorkspaceWindow, { query: number; depth: number }>> = {}
   let scopeRequests = new AbortController()
   let accessController: AbortController | undefined
@@ -422,6 +423,35 @@ export function createWorkspaceProjection({
     minimumVersion,
   }: Parameters<WorkspaceRealtimeCallbacks["reconcile"]>[0]): Promise<Reconciliation> {
     const generation = scopeGeneration
+    const obsolete = () =>
+      stopped || signal.aborted || generation !== scopeGeneration ||
+      state.scope.practiceID !== scope.practiceID ||
+      state.scope.locationID !== scope.locationID
+    const snapshotResult = await authority.workspace(token, scope, signal)
+    if (obsolete()) return { version: minimumVersion, apply: () => {} }
+    if (
+      snapshotResult.kind === "unauthenticated" ||
+      snapshotResult.kind === "unauthorized"
+    ) {
+      failClosed(snapshotResult.kind)
+      throw new WorkspaceProjectionAccessError(snapshotResult.kind)
+    }
+    if (snapshotResult.kind !== "success") {
+      throw new Error("workspace authority is unavailable")
+    }
+    if (snapshotResult.data.version < minimumVersion) {
+      throw new Error("workspace authority has not reached the hinted version")
+    }
+    return reconcileWindows({ scope, token, signal, minimumVersion }, snapshotResult.data, obsolete)
+  }
+
+  async function reconcileWindows(
+    input: Parameters<WorkspaceRealtimeCallbacks["reconcile"]>[0],
+    snapshot: WorkspaceSnapshot,
+    obsolete: () => boolean,
+  ): Promise<Reconciliation> {
+    const { scope, token, signal, minimumVersion } = input
+    const extensions = windowExtensions
     const patientGeneration = ++queryGenerations.patients
     const completedGeneration = ++queryGenerations.completedTasks
     const current = state
@@ -429,14 +459,12 @@ export function createWorkspaceProjection({
     const selectedAIInteractionID = current.selection.aiInteractionID
     const patientDepth = windowDepth("patients", current.patients.items.length)
     const [
-      snapshotResult,
       requestedPatients,
       completedResult,
       selectedTaskResult,
       selectedAIResult,
     ] =
       await Promise.all([
-        authority.workspace(token, scope, signal),
         loadPatientWindow(token, patientQueryRequest(current.scope, current.search.applied, current.rail), patientDepth, signal),
         loadTaskWindow(token, completedTaskQueryRequest(current.scope, current.search.applied, current.rail), windowDepth("completedTasks", current.completedTasks.items.length), signal),
         selectedTaskID
@@ -459,16 +487,9 @@ export function createWorkspaceProjection({
     const patientResult = storedFilterHidden
       ? await loadPatientWindow(token, patientQueryRequest(current.scope, current.search.applied, { ...current.rail, filter: "all" }), patientDepth, signal)
       : requestedPatients
-    if (
-      stopped || signal.aborted || generation !== scopeGeneration ||
-      state.scope.practiceID !== scope.practiceID ||
-      state.scope.locationID !== scope.locationID
-    ) {
-      return { version: minimumVersion, apply: () => {} }
-    }
+    if (obsolete()) return { version: minimumVersion, apply: () => {} }
 
     const authorityResults = [
-      snapshotResult,
       patientResult,
       completedResult,
       selectedTaskResult,
@@ -485,23 +506,14 @@ export function createWorkspaceProjection({
       failClosed(accessLoss.kind)
       throw new WorkspaceProjectionAccessError(accessLoss.kind)
     }
-    if (snapshotResult.kind !== "success") {
-      throw new Error("workspace authority is unavailable")
+    if (extensions !== windowExtensions) {
+      return reconcileWindows(input, snapshot, obsolete)
     }
-    if (snapshotResult.data.version < minimumVersion) {
-      throw new Error("workspace authority has not reached the hinted version")
-    }
-
-    const snapshot = snapshotResult.data
     return {
       version: snapshot.version,
       apply: () => {
         if (
-          stopped ||
-          signal.aborted ||
-          generation !== scopeGeneration ||
-          state.scope.practiceID !== scope.practiceID ||
-          state.scope.locationID !== scope.locationID ||
+          obsolete() ||
           (state.workspace && snapshot.version < state.workspace.version)
         ) {
           return
@@ -1073,6 +1085,7 @@ export function createWorkspaceProjection({
     const currentWindow = state[window]
     if (currentWindow.loading || !currentWindow.nextCursor) return
     const queryGeneration = ++queryGenerations[window]
+    windowExtensions += 1
     windowLoads[window] = { query: queryGeneration, depth: currentWindow.items.length + 1 }
     patch((current) => ({
       ...current,

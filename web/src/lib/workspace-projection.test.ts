@@ -164,14 +164,15 @@ test("pagination appends uniquely and refresh retains active and completed windo
   projection.stop()
 })
 
-test("a superseded load-more releases loading when the reconcile that replaced it fails", async () => {
+test("a superseded load-more releases loading when the refresh that replaced it fails", async () => {
   const { projection, realtime, control, delayed, openIDs } = await startWithDelayableTasks()
   control.delayNext = true
   const pending = projection.dispatch({ type: "load-more", window: "patients" })
   assert.equal(projection.getSnapshot().patients.loading, true)
   await waitUntil(() => !control.delayNext)
   control.workspaceAvailable = false
-  await assert.rejects(realtime.reconcile(0), /workspace authority is unavailable/)
+  await projection.dispatch({ type: "task-committed", task: task("open-1", { version: 2 }) })
+  assert.equal(realtime.refreshes, 1)
   delayed.resolve(success(taskPage([task("superseded")])))
   await pending
 
@@ -180,6 +181,21 @@ test("a superseded load-more releases loading when the reconcile that replaced i
   assert.deepEqual(openIDs(), ["open-1"])
   await projection.dispatch({ type: "load-more", window: "patients" })
   assert.deepEqual(openIDs(), ["open-1", "open-2"])
+  projection.stop()
+})
+
+test("a load-more keeps its page when a reconcile during it cannot read the workspace", async () => {
+  const { projection, realtime, control, delayed, openIDs } = await startWithDelayableTasks()
+  control.delayNext = true
+  const pending = projection.dispatch({ type: "load-more", window: "patients" })
+  await waitUntil(() => !control.delayNext)
+  control.workspaceAvailable = false
+  await assert.rejects(realtime.reconcile(0), /workspace authority is unavailable/)
+  delayed.resolve(success(taskPage([task("open-2")])))
+  await pending
+
+  assert.deepEqual(openIDs(), ["open-1", "open-2"])
+  assert.equal(projection.getSnapshot().patients.loading, false)
   projection.stop()
 })
 
@@ -1496,7 +1512,9 @@ function liveWorkspace({ openRows, hidden = () => false, environment }: {
     open: Array.from({ length: openRows }, (_, index) =>
       task(`open-${String(index).padStart(3, "0")}`, { updatedAt: new Date(origin - index * 60_000).toISOString() })),
     completed: [] as Task[],
+    workspaceReadGate: undefined as Promise<void> | undefined,
     workspaceGate: undefined as Promise<void> | undefined,
+    listGate: undefined as Promise<void> | undefined,
     pageGate: undefined as Promise<void> | undefined,
   }
   const requests: string[] = []
@@ -1515,13 +1533,14 @@ function liveWorkspace({ openRows, hidden = () => false, environment }: {
     discover: async () => success(accessDiscovery()),
     workspace: async () => {
       requests.push("workspace")
+      await server.workspaceReadGate
       const version = server.version
       await server.workspaceGate
       return success(workspaceSnapshot(version))
     },
     tasks: async (_token, request) => {
       requests.push(`tasks:${request.state}:${request.cursor ?? ""}`)
-      if (request.cursor) await server.pageGate
+      await (request.cursor ? server.pageGate : server.listGate)
       return page(request.state === "OPEN" ? server.open : server.completed, request)
     },
     task: async (_token, taskID) => {
@@ -1627,6 +1646,83 @@ test("a hidden tab makes no requests on hints and one catch-up when visible", as
   assert.equal(live.reconciles(), 1)
   assert.equal(live.requests.length, 6)
   live.projection.stop()
+})
+
+test("a change that commits while the workspace version is being read still reaches the list", async (t) => {
+  const live = liveWorkspace({ openRows: 1 })
+  t.after(() => live.projection.stop())
+  await live.connect()
+  live.requests.length = 0
+  let readVersion = () => {}
+  live.server.workspaceReadGate = new Promise((resolve) => {
+    readVersion = resolve
+  })
+  live.server.version = 2
+  live.send("hint", 2)
+  await waitUntil(() => live.reconciles() === 1)
+  await live.settle()
+  live.server.open = [task("open-new"), ...live.server.open]
+  live.server.version = 3
+  live.send("hint", 3)
+  readVersion()
+  await waitUntil(() => live.projection.getSnapshot().workspace?.version === 3)
+  await live.settle()
+  assert.deepEqual(
+    live.projection.getSnapshot().patients.items.map((row) => row.top.id).toSorted(),
+    ["open-000", "open-new"],
+  )
+  assert.equal(live.reconciles(), 1)
+  assert.equal(live.requests.filter((request) => request === "tasks:OPEN:").length, 1)
+})
+
+test("a change that commits after the workspace version is read is picked up by its own hint", async (t) => {
+  const live = liveWorkspace({ openRows: 1 })
+  t.after(() => live.projection.stop())
+  await live.connect()
+  live.requests.length = 0
+  let returnVersion = () => {}
+  live.server.workspaceGate = new Promise((resolve) => {
+    returnVersion = resolve
+  })
+  live.server.version = 2
+  live.send("hint", 2)
+  await waitUntil(() => live.reconciles() === 1)
+  await live.settle()
+  live.server.open = [task("open-new"), ...live.server.open]
+  live.server.version = 3
+  returnVersion()
+  await waitUntil(() => live.projection.getSnapshot().workspace?.version === 2)
+  live.send("hint", 3)
+  await waitUntil(() => live.projection.getSnapshot().workspace?.version === 3)
+  assert.equal(live.reconciles(), 2)
+  assert.deepEqual(
+    live.projection.getSnapshot().patients.items.map((row) => row.top.id).toSorted(),
+    ["open-000", "open-new"],
+  )
+})
+
+test("a load-more during a reconcile keeps its page and the change being reconciled", async (t) => {
+  const live = liveWorkspace({ openRows: 60 })
+  t.after(() => live.projection.stop())
+  await live.connect()
+  live.requests.length = 0
+  let returnLists = () => {}
+  live.server.listGate = new Promise((resolve) => {
+    returnLists = resolve
+  })
+  live.server.open = [task("open-new"), ...live.server.open]
+  live.server.version = 2
+  live.send("hint", 2)
+  await waitUntil(() => live.requests.includes("tasks:OPEN:"))
+  await live.projection.dispatch({ type: "load-more", window: "patients" })
+  returnLists()
+  await waitUntil(() => live.projection.getSnapshot().workspace?.version === 2)
+  await live.settle()
+  const ids = live.projection.getSnapshot().patients.items.map((row) => row.top.id)
+  assert.ok(ids.includes("open-new"))
+  assert.equal(new Set(ids).size, 61)
+  assert.equal(live.projection.getSnapshot().patients.loading, false)
+  assert.equal(live.reconciles(), 1)
 })
 
 test("completing a Task refreshes once and skips the server hint for the same version", async () => {
