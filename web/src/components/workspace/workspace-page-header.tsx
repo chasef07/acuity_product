@@ -3,6 +3,8 @@
 import type { ReactNode } from "react"
 import { ChevronRightIcon } from "lucide-react"
 
+import { cn } from "@/lib/utils"
+
 export function WorkspaceTopBar({
   section,
   page,
@@ -14,18 +16,19 @@ export function WorkspaceTopBar({
   onSection?: () => void
   children?: ReactNode
 }) {
+  const yieldsToPage = Boolean(page) && typeof page !== "string"
   return (
     <header className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b px-4 py-1.5">
       <nav aria-label="Current location" className="min-w-0 flex-1 text-xs">
         <ol className="flex min-w-0 items-center gap-2">
-          <li className="shrink-0">
+          <li className={cn("shrink-0", yieldsToPage && "max-sm:hidden")}>
             {page && onSection ? (
               <button type="button" onClick={onSection} className="rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">{section}</button>
             ) : <span aria-current={page ? undefined : "page"} className={page ? "text-muted-foreground" : "font-medium"}>{section}</span>}
           </li>
           {page && (
             <li className="flex min-w-0 items-center gap-2">
-              <ChevronRightIcon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+              <ChevronRightIcon aria-hidden="true" className={cn("size-3 shrink-0 text-muted-foreground", yieldsToPage && "max-sm:hidden")} />
               {typeof page === "string" ? (
                 <span aria-current="page" className="truncate font-medium">{page}</span>
               ) : (

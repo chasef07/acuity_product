@@ -481,7 +481,7 @@ test("the top bar names the patient by the one known name, else the number, with
   const unnamed = header({ caller: caller([]) })
   assert.match(unnamed, /<h1[^>]*>\(555\) 123-4567<\/h1>/)
   assert.equal(header(), unnamed)
-  assert.match(unnamed, />· North Office</)
+  assert.match(unnamed, />· <\/span>North Office</)
   assert.match(unnamed, /aria-label="Copy phone number"/)
   assert.match(unnamed, /<button[^>]*title="Call \(555\) 123-4567"[^>]*>.*Call<\/button>/)
   assert.doesNotMatch(unnamed, /Used by/)

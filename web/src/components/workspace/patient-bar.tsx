@@ -51,7 +51,7 @@ export function PatientIdentityView({
   const [copyState, setCopyState] = useCopyState()
   const office = engagement.locations.find((location) => location.id === route)
   return (
-    <div data-testid="patient-identity" className="group/patient flex min-w-0 items-center gap-x-2">
+    <div data-testid="patient-identity" className="group/patient flex min-w-0 items-center gap-x-2 max-sm:flex-wrap max-sm:gap-y-1">
       <h1 className="truncate text-sm font-medium">
         {patientName(names.length === 1 ? names[0] : undefined, engagement.phone)}
       </h1>
@@ -69,6 +69,7 @@ export function PatientIdentityView({
         <NativeSelect
           aria-label="Sender office"
           size="sm"
+          className="max-sm:max-w-[calc(100%-1.75rem)]"
           value={route}
           onChange={(event) => onRoute(event.target.value)}
         >
@@ -82,7 +83,11 @@ export function PatientIdentityView({
           ))}
         </NativeSelect>
       ) : (
-        office && <span className="truncate text-xs text-muted-foreground">· {office.name}</span>
+        office && (
+          <span className="truncate text-xs text-muted-foreground max-sm:max-w-[calc(100%-1.75rem)]">
+            <span className="max-sm:hidden">· </span>{office.name}
+          </span>
+        )
       )}
       <Tooltip>
         <TooltipTrigger
@@ -195,7 +200,7 @@ export function PatientActionsView({
   const { callingOccupied, outboundPending, ownsSoftphone, startOutbound } = calling
   const shownError = actionError || callError
   return (
-    <div className="relative flex shrink-0 items-center gap-1.5">
+    <div className="relative flex shrink-0 items-center gap-1.5 max-sm:gap-1">
       {callAction ?? (
         <Button
           type="button"

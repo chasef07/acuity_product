@@ -32,7 +32,8 @@ test("mobile phone search keeps Call visible across multiple offices", async ({
   await submitButton.click()
   await page.keyboard.press("Escape")
 
-  await expect(page.getByTestId("patient-identity")).toContainText("(727) 555-0188")
+  const heading = page.getByRole("heading", { name: "(727) 555-0188" })
+  await expect(heading).toBeVisible()
   await expect(
     page.getByRole("status", { name: "Loading conversation" }),
   ).toBeVisible()
@@ -40,6 +41,14 @@ test("mobile phone search keeps Call visible across multiple offices", async ({
   await expect(page.getByText("No activity yet", { exact: true })).toBeVisible()
   await page.unroute(/\/v1\/engagements\/[^/]+\/timeline/, delayedTimeline)
   await expect(page.getByLabel("Sender office")).toBeVisible()
+  await expect(page.getByRole("button", { name: "More patient actions" })).toBeVisible()
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(heading).toBeVisible()
+    await expect
+      .poll(() => heading.evaluate((element) => element.scrollWidth <= element.clientWidth))
+      .toBe(true)
+  }
   const callButton = page.getByRole("button", { name: "Call", exact: true })
   await expect(callButton).toBeInViewport({ ratio: 1 })
 })
