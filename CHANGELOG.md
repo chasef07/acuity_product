@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.11.5](https://github.com/chasef07/acuity_product/compare/v3.11.4...v3.11.5) (2026-12-17)
+
+
+### Bug Fixes
+
+* **portal:** keep the Work list from getting stuck on old data ([#684](https://github.com/chasef07/acuity_product/issues/684)) ([ff48c59](https://github.com/chasef07/acuity_product/commit/ff48c59ee5f982e45e894605c3ddf8dc4b678a97))
+* **workspace:** keep the patient readable in the phone top bar ([#685](https://github.com/chasef07/acuity_product/issues/685)) ([0a2b3ad](https://github.com/chasef07/acuity_product/commit/0a2b3ad3ea2e43a43381caaba9daec653e600339))
+
 ## [3.11.4](https://github.com/chasef07/acuity_product/compare/v3.11.3...v3.11.4) (2026-12-17)
 
 
