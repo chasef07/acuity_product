@@ -192,6 +192,41 @@
     ]
   },
   {
+    "displayName": "Acuity call center - dropped patient text",
+    "combiner": "OR",
+    "enabled": true,
+    "userLabels": {
+      "acuity_contract": "call_center_v1",
+      "acuity_policy": "inbound_text_drop"
+    },
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "A patient text arrived and staff cannot see it. Reason `invalid` means the sender, recipient, or provider Message ID was unusable; `unmatched` means no active office number received it. Find the worker log `inbound_text_dropped` for the event ID, then read that row in `messaging_provider_receipts`. The raw text is kept there for recovery."
+    },
+    "alertStrategy": {
+      "autoClose": "1800s"
+    },
+    "conditions": [
+      {
+        "displayName": "Any dropped patient text",
+        "conditionThreshold": {
+          "filter": "metric.type=\"logging.googleapis.com/user/acuity_call_center_inbound_text_drop_count\" AND resource.type=\"cloud_run_worker_pool\"",
+          "aggregations": [
+            {
+              "alignmentPeriod": "60s",
+              "perSeriesAligner": "ALIGN_SUM",
+              "crossSeriesReducer": "REDUCE_SUM"
+            }
+          ],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 0,
+          "duration": "0s",
+          "evaluationMissingData": "EVALUATION_MISSING_DATA_INACTIVE"
+        }
+      }
+    ]
+  },
+  {
     "displayName": "Acuity call center - provider commands",
     "combiner": "OR",
     "enabled": true,

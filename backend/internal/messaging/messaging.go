@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/chasef07/acuity_product/backend/internal/access"
 	"github.com/chasef07/acuity_product/backend/internal/contactcontext"
+	"github.com/chasef07/acuity_product/backend/internal/observability"
 	productpostgres "github.com/chasef07/acuity_product/backend/internal/postgres"
 	"github.com/chasef07/acuity_product/backend/internal/telnyxapi"
 	"github.com/chasef07/acuity_product/backend/internal/work"
@@ -59,6 +61,8 @@ const automaticTaskAcknowledgementActor = "task-acknowledgement"
 
 const automaticTaskAcknowledgementConfigurationRetryDelay = time.Minute
 const automaticTaskAcknowledgementMaxAge = 5 * time.Minute
+
+const reviewStartsAtProjectionWhenTextDelayed = time.Hour
 
 const providerTemporaryRetryDelay = 15 * time.Second
 const providerTemporaryRetryWindow = 5 * time.Minute
@@ -110,7 +114,7 @@ type Message struct {
 	ProviderMessageID string
 	TaskID            string
 	RetryOfMessageID  string
-	Attachment        *Attachment
+	Attachments       []Attachment
 	CreatedBy         *ActorSnapshot
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
@@ -191,6 +195,7 @@ type Config struct {
 	MediaSigningKey    []byte
 	MediaURLTTL        time.Duration
 	HTTPClient         *http.Client
+	Observer           observability.Observer
 }
 
 type Module struct {
@@ -734,6 +739,10 @@ func (m *Module) send(
 	if err := tx.Commit(ctx); err != nil {
 		return Message{}, "", fmt.Errorf("commit Message send: %w", err)
 	}
+	var attachments []Attachment
+	if attachment != nil {
+		attachments = append(attachments, *attachment)
+	}
 	return Message{
 		ID:               messageID,
 		Thread:           thread,
@@ -744,7 +753,7 @@ func (m *Module) send(
 		Delivery:         DeliverySending,
 		TaskID:           command.TaskID,
 		RetryOfMessageID: command.RetryOfMessageID,
-		Attachment:       attachment,
+		Attachments:      attachments,
 		CreatedBy: &ActorSnapshot{
 			Kind: access.ActorHuman, Subject: command.Identity.Subject,
 		},
@@ -1146,11 +1155,11 @@ func (m *Module) SendAgain(
 		return Message{}, "", ErrConflict
 	}
 	attachmentID := ""
-	if original.Attachment != nil {
+	if len(original.Attachments) > 0 {
 		content, err := m.OpenAttachment(
 			ctx,
 			command.Identity,
-			original.Attachment.ID,
+			original.Attachments[0].ID,
 		)
 		if err != nil {
 			return Message{}, "", err
@@ -1862,8 +1871,9 @@ func (m *Module) ProcessNextReceipt(ctx context.Context) (bool, error) {
 	defer func() { _ = claimTx.Rollback(ctx) }()
 	var eventID, callbackToken string
 	var rawBody []byte
+	var receivedAt time.Time
 	if err := claimTx.QueryRow(ctx, `
-		SELECT event_id, COALESCE(callback_token, ''), raw_body
+		SELECT event_id, COALESCE(callback_token, ''), raw_body, received_at
 		FROM messaging_provider_receipts
 		WHERE state = 'PENDING'
 			OR (
@@ -1873,7 +1883,7 @@ func (m *Module) ProcessNextReceipt(ctx context.Context) (bool, error) {
 		ORDER BY received_at, event_id
 		FOR UPDATE SKIP LOCKED
 		LIMIT 1
-	`, m.now()).Scan(&eventID, &callbackToken, &rawBody); err != nil {
+	`, m.now()).Scan(&eventID, &callbackToken, &rawBody, &receivedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			if err := claimTx.Commit(ctx); err != nil {
 				return false, fmt.Errorf("commit empty provider receipt claim: %w", err)
@@ -1907,9 +1917,13 @@ func (m *Module) ProcessNextReceipt(ctx context.Context) (bool, error) {
 	}
 	if callbackToken == "" {
 		if envelope.Data.EventType == "message.received" {
-			err := m.projectInboundReceipt(ctx, eventID, envelope)
+			err := m.projectInboundReceipt(ctx, eventID, receivedAt, envelope)
 			if err == nil {
 				return true, nil
+			}
+			if reason, dropped := inboundTextDropReason(err); dropped {
+				observability.Record(m.config.Observer, observability.InboundTextDropped(reason))
+				slog.Error("inbound_text_dropped", "event_id", eventID, "reason", reason)
 			}
 			return true, m.finishProjectionError(ctx, eventID, err)
 		}
@@ -1928,6 +1942,17 @@ func (m *Module) ProcessNextReceipt(ctx context.Context) (bool, error) {
 		return true, m.finishProjectionError(ctx, eventID, err)
 	}
 	return true, nil
+}
+
+func inboundTextDropReason(err error) (observability.InboundTextDropReason, bool) {
+	switch {
+	case errors.Is(err, ErrInvalidInput):
+		return observability.InboundTextInvalid, true
+	case errors.Is(err, errUnmatchedProviderEvent):
+		return observability.InboundTextUnmatched, true
+	default:
+		return "", false
+	}
 }
 
 func (m *Module) finishProjectionError(
@@ -2338,6 +2363,7 @@ func (m *Module) projectOutboundReceipt(
 func (m *Module) projectInboundReceipt(
 	ctx context.Context,
 	eventID string,
+	receivedAt time.Time,
 	envelope normalizedWebhookEvent,
 ) error {
 	if m.work == nil {
@@ -2354,10 +2380,7 @@ func (m *Module) projectInboundReceipt(
 	to, toErr := normalizePhone(toValue)
 	if providerMessageID == "" ||
 		fromErr != nil ||
-		toErr != nil ||
-		(body == "" && len(payload.Media) == 0) ||
-		len(payload.Media) > 1 ||
-		utf8.RuneCountInString(body) > 1600 {
+		toErr != nil {
 		return ErrInvalidInput
 	}
 	tx, err := m.database.BeginTx(ctx, pgx.TxOptions{})
@@ -2443,47 +2466,14 @@ func (m *Module) projectInboundReceipt(
 		return fmt.Errorf("append inbound Message: %w", err)
 	}
 	inserted := tag.RowsAffected() > 0
-	if inserted && len(payload.Media) == 1 {
-		providerMediaURL := strings.TrimSpace(payload.Media[0].URL)
-		provisionalType := strings.ToLower(strings.TrimSpace(
-			payload.Media[0].ContentType,
-		))
-		if _, ok := attachmentExtensions[provisionalType]; !ok {
-			if strings.EqualFold(filepath.Ext(providerMediaURL), ".pdf") {
-				provisionalType = "application/pdf"
-			} else {
-				provisionalType = "image/jpeg"
+	if inserted {
+		for position, media := range payload.Media {
+			if err := recordInboundAttachment(
+				ctx, tx, practiceID, locationID, messageID, media,
+				position, len(payload.Media), occurredAt,
+			); err != nil {
+				return err
 			}
-		}
-		state := AttachmentProcessing
-		parsedMediaURL, parseErr := url.Parse(providerMediaURL)
-		if parseErr != nil ||
-			parsedMediaURL.Scheme != "https" ||
-			parsedMediaURL.Host == "" {
-			state = AttachmentUnavailable
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO messaging_attachments (
-				id,
-				practice_id,
-				location_id,
-				message_id,
-				direction,
-				state,
-				file_name,
-				content_type,
-				provider_media_url,
-				created_at,
-				updated_at
-			)
-			VALUES (
-				$1, $2, $3, $4, 'INBOUND', $5, $6, $7, $8, $9, $9
-			)
-		`, uuid.NewString(), practiceID, locationID, messageID, state,
-			AttachmentFileName(provisionalType), provisionalType,
-			providerMediaURL, occurredAt,
-		); err != nil {
-			return fmt.Errorf("record inbound attachment: %w", err)
 		}
 	}
 	blocked := isStop(body)
@@ -2506,7 +2496,11 @@ func (m *Module) projectInboundReceipt(
 		review = !courtesyAfterOfficeText && !answered.stopJustSent
 	}
 	if review {
-		if err := m.work.EnsureInboundMessageReview(ctx, tx, practiceID, locationID, from, threadID, messageID, answered.staffSubject, occurredAt); err != nil {
+		reviewAt := occurredAt
+		if now := m.now(); now.Sub(receivedAt) > reviewStartsAtProjectionWhenTextDelayed {
+			reviewAt = now
+		}
+		if err := m.work.EnsureInboundMessageReview(ctx, tx, practiceID, locationID, from, threadID, messageID, answered.staffSubject, reviewAt); err != nil {
 			return fmt.Errorf("project inbound Message review: %w", err)
 		}
 	}
@@ -2578,6 +2572,64 @@ func (m *Module) projectInboundReceipt(
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit inbound Message projection: %w", err)
+	}
+	return nil
+}
+
+func recordInboundAttachment(
+	ctx context.Context,
+	tx pgx.Tx,
+	practiceID string,
+	locationID string,
+	messageID string,
+	media normalizedMedia,
+	position int,
+	count int,
+	occurredAt time.Time,
+) error {
+	providerMediaURL := strings.TrimSpace(media.URL)
+	provisionalType := strings.ToLower(strings.TrimSpace(media.ContentType))
+	if _, ok := attachmentExtensions[provisionalType]; !ok {
+		if strings.EqualFold(filepath.Ext(providerMediaURL), ".pdf") {
+			provisionalType = "application/pdf"
+		} else {
+			provisionalType = "image/jpeg"
+		}
+	}
+	fileName := AttachmentFileName(provisionalType)
+	if count > 1 {
+		extension := filepath.Ext(fileName)
+		fileName = fmt.Sprintf("%s-%d%s", strings.TrimSuffix(fileName, extension), position+1, extension)
+	}
+	state := AttachmentProcessing
+	parsedMediaURL, parseErr := url.Parse(providerMediaURL)
+	if parseErr != nil ||
+		parsedMediaURL.Scheme != "https" ||
+		parsedMediaURL.Host == "" {
+		state = AttachmentUnavailable
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO messaging_attachments (
+			id,
+			practice_id,
+			location_id,
+			message_id,
+			direction,
+			state,
+			file_name,
+			content_type,
+			provider_media_url,
+			position,
+			created_at,
+			updated_at
+		)
+		VALUES (
+			$1, $2, $3, $4, 'INBOUND', $5, $6, $7, $8, $9, $10, $10
+		)
+	`, uuid.NewString(), practiceID, locationID, messageID, state,
+		fileName, provisionalType, providerMediaURL, position, occurredAt,
+	); err != nil {
+		return fmt.Errorf("record inbound attachment: %w", err)
 	}
 	return nil
 }
@@ -2741,21 +2793,27 @@ const MessageColumns = `
 	COALESCE(message.retry_of_message_id::text, ''),
 	COALESCE(message.created_by_kind, ''),
 	COALESCE(message.created_by_subject, ''),
-	COALESCE(attachment.id::text, ''),
-	COALESCE(attachment.direction, ''),
-	COALESCE(attachment.state, ''),
-	COALESCE(attachment.file_name, ''),
-	COALESCE(attachment.content_type, ''),
-	COALESCE(attachment.byte_size, 0),
-	COALESCE(attachment.created_at, message.created_at),
-	COALESCE(attachment.updated_at, message.updated_at),
+	(
+		SELECT COALESCE(json_agg(json_build_object(
+			'ID', attachment.id,
+			'MessageID', attachment.message_id,
+			'Direction', attachment.direction,
+			'State', attachment.state,
+			'FileName', attachment.file_name,
+			'ContentType', attachment.content_type,
+			'ByteSize', COALESCE(attachment.byte_size, 0),
+			'CreatedAt', attachment.created_at,
+			'UpdatedAt', attachment.updated_at
+		) ORDER BY attachment.position), '[]')
+		FROM messaging_attachments attachment
+		WHERE attachment.message_id = message.id
+	),
 	message.created_at,
 	message.updated_at,
 	message.version`
 
 func ScanMessage(row pgx.Row, extra ...any) (Message, error) {
 	var result Message
-	var attachment Attachment
 	var createdByKind access.ActorKind
 	var createdBySubject string
 	destinations := append([]any{
@@ -2782,24 +2840,13 @@ func ScanMessage(row pgx.Row, extra ...any) (Message, error) {
 		&result.RetryOfMessageID,
 		&createdByKind,
 		&createdBySubject,
-		&attachment.ID,
-		&attachment.Direction,
-		&attachment.State,
-		&attachment.FileName,
-		&attachment.ContentType,
-		&attachment.ByteSize,
-		&attachment.CreatedAt,
-		&attachment.UpdatedAt,
+		&result.Attachments,
 		&result.CreatedAt,
 		&result.UpdatedAt,
 		&result.Version,
 	}, extra...)
 	if err := row.Scan(destinations...); err != nil {
 		return Message{}, err
-	}
-	if attachment.ID != "" {
-		attachment.MessageID = result.ID
-		result.Attachment = &attachment
 	}
 	if createdByKind != "" {
 		result.CreatedBy = &ActorSnapshot{Kind: createdByKind, Subject: createdBySubject}
@@ -2820,8 +2867,6 @@ func loadMessageByIdempotency(
 			command.input_fingerprint
 		FROM messaging_provider_commands command
 		JOIN messaging_messages message ON message.id = command.message_id
-		LEFT JOIN messaging_attachments attachment
-			ON attachment.message_id = message.id
 		JOIN messaging_threads thread ON thread.id = message.thread_id
 		JOIN access_locations location
 			ON location.practice_id = thread.practice_id
@@ -2841,8 +2886,6 @@ func loadMessage(
 	result, err := ScanMessage(tx.QueryRow(ctx, `
 		SELECT `+MessageColumns+`
 		FROM messaging_messages message
-		LEFT JOIN messaging_attachments attachment
-			ON attachment.message_id = message.id
 		JOIN messaging_threads thread ON thread.id = message.thread_id
 		JOIN access_locations location
 			ON location.practice_id = thread.practice_id

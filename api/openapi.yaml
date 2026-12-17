@@ -5842,6 +5842,7 @@ components:
         - sender
         - destination
         - delivery
+        - attachments
         - createdAt
         - updatedAt
         - version
@@ -5876,8 +5877,11 @@ components:
         createdBy:
           description: Who created this Message. Every Message response carries the email of the staff member who sent it, read from that Practice's memberships and then from the platform operators. Inbound and automated Messages, and a sender neither list names, carry no email.
           $ref: "#/components/schemas/TaskActor"
-        attachment:
-          $ref: "#/components/schemas/MessageAttachment"
+        attachments:
+          description: Every picture or file in the text, in the order it was sent.
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageAttachment"
         createdAt:
           type: string
           format: date-time

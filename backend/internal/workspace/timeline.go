@@ -86,7 +86,6 @@ const messageProjectionSQL = `
 	JOIN access_locations location
 		ON location.practice_id = thread.practice_id
 		AND location.id = thread.location_id
-	LEFT JOIN messaging_attachments attachment ON attachment.message_id = message.id
 	WHERE thread.practice_id = $1
 		AND thread.external_phone = $2
 		AND thread.location_id = ANY($3::uuid[])

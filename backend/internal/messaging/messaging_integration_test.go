@@ -2107,9 +2107,9 @@ func TestAttachmentLifecycleKeepsBytesPrivateAndMessageMembershipImmutable(
 		t.Fatalf("send media-only Message: %v", err)
 	}
 	if outbound.Body != "" ||
-		outbound.Attachment == nil ||
-		outbound.Attachment.ID != pending.ID ||
-		outbound.Attachment.State != messaging.AttachmentStored {
+		len(outbound.Attachments) != 1 ||
+		outbound.Attachments[0].ID != pending.ID ||
+		outbound.Attachments[0].State != messaging.AttachmentStored {
 		t.Fatalf("media-only Message = %#v", outbound)
 	}
 	replayed, status, err := module.Send(context.Background(), messaging.SendCommand{
@@ -2240,8 +2240,8 @@ func TestAttachmentLifecycleKeepsBytesPrivateAndMessageMembershipImmutable(
 	}
 	newAttempt := firstRetry.message
 	if newAttempt.RetryOfMessageID != outbound.ID ||
-		newAttempt.Attachment == nil ||
-		newAttempt.Attachment.ID == pending.ID {
+		len(newAttempt.Attachments) != 1 ||
+		newAttempt.Attachments[0].ID == pending.ID {
 		t.Fatalf("outbound MMS new attempt = %#v", newAttempt)
 	}
 	var retryAttachmentCount int
@@ -2258,7 +2258,7 @@ func TestAttachmentLifecycleKeepsBytesPrivateAndMessageMembershipImmutable(
 	newAttemptContent, err := module.OpenAttachment(
 		context.Background(),
 		identity,
-		newAttempt.Attachment.ID,
+		newAttempt.Attachments[0].ID,
 	)
 	if err != nil || !bytes.Equal(newAttemptContent.Content, png) {
 		t.Fatalf("open retried outbound MMS = %#v, %v", newAttemptContent, err)
@@ -2298,18 +2298,18 @@ func TestAttachmentLifecycleKeepsBytesPrivateAndMessageMembershipImmutable(
 	}
 	messages := phoneTimelineMessages(t, reads, identity, authorization.Practice.ID, outbound.Thread.ExternalPhone)
 	inbound := messages[len(messages)-1]
-	if inbound.Attachment == nil ||
-		inbound.Attachment.State != messaging.AttachmentProcessing {
+	if len(inbound.Attachments) != 1 ||
+		inbound.Attachments[0].State != messaging.AttachmentProcessing {
 		t.Fatalf("processing inbound attachment = %#v", inbound)
 	}
-	attachmentID := inbound.Attachment.ID
+	attachmentID := inbound.Attachments[0].ID
 	if processed, err := moduleWorker.ProcessNextAttachment(context.Background()); err != nil ||
 		!processed {
 		t.Fatalf("fail expired inbound media copy = %t, %v", processed, err)
 	}
 	messages = phoneTimelineMessages(t, reads, identity, authorization.Practice.ID, outbound.Thread.ExternalPhone)
-	if latest := messages[len(messages)-1]; latest.Attachment == nil ||
-		latest.Attachment.State != messaging.AttachmentUnavailable {
+	if latest := messages[len(messages)-1]; len(latest.Attachments) != 1 ||
+		latest.Attachments[0].State != messaging.AttachmentUnavailable {
 		t.Fatalf("unavailable inbound attachment = %#v", latest)
 	}
 	retrying, err := module.RetryAttachment(

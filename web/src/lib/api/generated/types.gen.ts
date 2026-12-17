@@ -1922,7 +1922,10 @@ export type Message = {
     taskId?: string;
     retryOfMessageId?: string;
     createdBy?: TaskActor;
-    attachment?: MessageAttachment;
+    /**
+     * Every picture or file in the text, in the order it was sent.
+     */
+    attachments: Array<MessageAttachment>;
     createdAt: string;
     updatedAt: string;
     version: number;

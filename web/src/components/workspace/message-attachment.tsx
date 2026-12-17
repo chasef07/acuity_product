@@ -26,12 +26,15 @@ import {
   retryMessageAttachment,
 } from "@/lib/clients/engagement"
 import { signInRequired } from "@/lib/clients/portal-request"
+import { cn } from "@/lib/utils"
 
 export function MessageAttachmentView({
   attachment,
+  compact = false,
   onChanged,
 }: {
   attachment: MessageAttachment
+  compact?: boolean
   onChanged: () => void
 }) {
   const [objectURL, setObjectURL] = useState("")
@@ -136,7 +139,7 @@ export function MessageAttachmentView({
           className="mt-2 block max-w-full cursor-zoom-in overflow-hidden rounded-xl border bg-muted transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- private object URL */}
-          <img src={objectURL} alt={attachment.fileName} className="block max-h-80 w-auto max-w-full object-contain sm:max-w-72" />
+          <img src={objectURL} alt={attachment.fileName} className={cn("block w-auto max-w-full object-contain", compact ? "max-h-48 sm:max-w-48" : "max-h-80 sm:max-w-72")} />
         </SheetTrigger>
       ) : (
         <Attachment

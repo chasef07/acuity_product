@@ -58,6 +58,7 @@ func TestLoggerEmitsFixedConvergenceCapacityAndCoordinationContract(t *testing.T
 
 	observer.Observe(observability.WebhookAcknowledged(
 		observability.WebhookDuplicate, 18*time.Millisecond))
+	observer.Observe(observability.InboundTextDropped(observability.InboundTextUnmatched))
 	observer.Observe(observability.ReceiptQueue(12, 7*time.Second, 4, 3, 1))
 	observer.Observe(observability.TerminalCleanup(2, 90*time.Second, 3, 2*time.Minute))
 	observer.Observe(observability.ReceiptProcessed(
@@ -104,6 +105,7 @@ func TestLoggerEmitsFixedConvergenceCapacityAndCoordinationContract(t *testing.T
 	logs := entries(t, output.String())
 	assertField(t, logs, "acuity_call_center_webhook_acknowledgement",
 		"seconds", 0.018)
+	assertField(t, logs, "acuity_call_center_inbound_text_drop", "reason", "unmatched")
 	assertField(t, logs, "acuity_call_center_receipt_queue", "depth", float64(12))
 	assertField(t, logs, "acuity_call_center_receipt_queue",
 		"quarantined_depth", float64(1))

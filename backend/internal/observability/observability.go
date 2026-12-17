@@ -71,6 +71,13 @@ const (
 	CommandStageFailed    CommandStageOutcome = "failed"
 )
 
+type InboundTextDropReason string
+
+const (
+	InboundTextInvalid   InboundTextDropReason = "invalid"
+	InboundTextUnmatched InboundTextDropReason = "unmatched"
+)
+
 type PoolAcquireOutcome string
 
 const (
@@ -173,6 +180,11 @@ func WebhookAcknowledged(outcome WebhookOutcome, duration time.Duration) Event {
 	return event("acuity_call_center_webhook_acknowledgement",
 		"outcome", bounded(string(outcome), "accepted", "duplicate", "invalid", "unavailable"),
 		"seconds", positive(duration).Seconds())
+}
+
+func InboundTextDropped(reason InboundTextDropReason) Event {
+	return event("acuity_call_center_inbound_text_drop",
+		"reason", bounded(string(reason), "invalid", "unmatched"))
 }
 
 func ReceiptQueue(

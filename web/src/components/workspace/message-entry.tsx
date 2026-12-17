@@ -97,6 +97,9 @@ export function MessageEntry({
     )
   }
 
+  const arrivedEmpty =
+    !outbound && !message.body && message.attachments.length === 0
+
   const deliveryProblem =
     outbound &&
     (message.delivery === "Failed" || message.delivery === "Status unknown")
@@ -123,11 +126,22 @@ export function MessageEntry({
             {message.body && (
               <p className="whitespace-pre-wrap">{message.body}</p>
             )}
-            {message.attachment && (
-              <MessageAttachmentView
-                attachment={message.attachment}
-                onChanged={onChanged}
-              />
+            {message.attachments.length > 0 && (
+              <div className="flex flex-wrap items-start gap-x-2">
+                {message.attachments.map((attachment) => (
+                  <MessageAttachmentView
+                    key={attachment.id}
+                    attachment={attachment}
+                    compact={message.attachments.length > 1}
+                    onChanged={onChanged}
+                  />
+                ))}
+              </div>
+            )}
+            {arrivedEmpty && (
+              <p className="text-muted-foreground">
+                This text arrived empty. Ask the patient to send it again.
+              </p>
             )}
           </BubbleContent>
         </Bubble>

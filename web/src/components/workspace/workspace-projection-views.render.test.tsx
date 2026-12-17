@@ -615,7 +615,7 @@ test("an AI call that only ended reads Handled by AI, a stored resolved label re
 
 
 function textFixture(id: string, occurredAt: string, overrides: Partial<Message> = {}): ConversationTimelineItem {
-  return { id, type: "MESSAGE", occurredAt, message: { ...message, id, body: `Synthetic text ${id}`, attachment: undefined, createdAt: occurredAt, ...overrides } }
+  return { id, type: "MESSAGE", occurredAt, message: { ...message, id, body: `Synthetic text ${id}`, attachments: [], createdAt: occurredAt, ...overrides } }
 }
 
 test("a failed earlier page shows the error with a retry while the conversation stays on screen", async (t) => {
@@ -967,6 +967,28 @@ test("loaded attachment previews revoke their object URL on navigation", async (
   assert.deepEqual(view.revokeURL.mock.calls.map((call) => call.arguments), [["blob:synthetic-image"]])
 })
 
+test("a text with several pictures shows each one and an empty text says so", async (t) => {
+  const conversation = conversationHarness(t)
+  const pictures = ["attachment-1.jpg", "attachment-2.jpg", "attachment-3.jpg"].map((fileName) => ({
+    ...message.attachments[0], id: fileName, state: "Attachment unavailable" as const, fileName,
+  }))
+  conversation.timelinePage = () => ({
+    items: [
+      textFixture("pictures", "2026-09-01T11:00:00Z", { attachments: pictures }),
+      textFixture("empty", "2026-09-01T11:01:00Z", { body: "" }),
+    ],
+    nextCursor: "",
+  })
+  await conversation.render(0)
+  assert.deepEqual(
+    [...conversation.host.querySelectorAll('[data-slot="attachment-title"]')].map((title) => title.textContent),
+    ["attachment-1.jpg", "attachment-2.jpg", "attachment-3.jpg"],
+  )
+  const texts = [...conversation.host.querySelectorAll('[role="article"]')]
+  assert.match(texts.at(-1)?.textContent ?? "", /This text arrived empty/)
+  assert.doesNotMatch(texts.at(-2)?.textContent ?? "", /This text arrived empty/)
+})
+
 test("a refused send keeps its draft attempt and a sent Message reloads after its hold", async (t) => {
   const conversation = conversationHarness(t)
   await conversation.render(0)
@@ -1154,7 +1176,7 @@ const message: Message = {
   id: "message-1", direction: "INBOUND", body: "Synthetic attachment", sender: "+15551234567", destination: "+15557654321", delivery: "Delivered", version: 1,
   createdAt: timestamp, updatedAt: timestamp,
   thread: { id: "thread-1", practiceId: "practice-1", locationId: "location-1", locationName: "Test location", officePhone: "+15557654321", externalPhone: "+15551234567", outboundBlocked: false, createdAt: timestamp, updatedAt: timestamp },
-  attachment: { id: "attachment-1", direction: "INBOUND", state: "Stored", fileName: "synthetic.png", contentType: "image/png", byteSize: 15, createdAt: timestamp, updatedAt: timestamp },
+  attachments: [{ id: "attachment-1", direction: "INBOUND", state: "Stored", fileName: "synthetic.png", contentType: "image/png", byteSize: 15, createdAt: timestamp, updatedAt: timestamp }],
 }
 
 function LiveDetail({ revision, children }: { revision: number; children: ReactNode }) {
@@ -1223,7 +1245,7 @@ function conversationHarness(t: TestContext) {
       const body = await (input as Request).json()
       conversation.sends.push(body)
       return conversation.sendStatus === 201
-        ? Response.json({ status: "created", message: { ...message, id: `sent-${conversation.sends.length}`, direction: "OUTBOUND", body: body.body, delivery: "Sending", attachment: undefined, createdBy: { kind: "HUMAN", subject: "sender", email: "sender@example.test" } } }, { status: 201 })
+        ? Response.json({ status: "created", message: { ...message, id: `sent-${conversation.sends.length}`, direction: "OUTBOUND", body: body.body, delivery: "Sending", attachments: [], createdBy: { kind: "HUMAN", subject: "sender", email: "sender@example.test" } } }, { status: 201 })
         : Response.json({ error: { code: "DESTINATION_UNAVAILABLE", message: "Synthetic conflict", correlationId: "correlation-1", retryable: false } }, { status: conversation.sendStatus })
     }
     if (url.includes("/v1/tasks/") && url.endsWith("/complete")) {
