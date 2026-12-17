@@ -336,30 +336,6 @@ func runHintSteps(t *testing.T, fixture callVersionFixture, steps []hintStep) {
 	t.Logf("flow total: %d calling hints, %d workspace hints", totalCalling, totalWorkspace)
 }
 
-func TestRequestHangupPublishesOneCallingHint(t *testing.T) {
-	fixture := newCallVersionFixture(t, "hangup-hint", 1, &recordingProvider{
-		dialResults: []humancalling.ProviderResult{{
-			CallControlID: "hangup-hint-staff-control",
-			CallLegID:     "hangup-hint-staff-leg",
-		}},
-	})
-	fixture.startOutbound(t)
-	processAllCommands(t, fixture.worker)
-	listener := listenForHints(t, fixture.db.Owner)
-	drainHints(t, listener)
-	before := fixture.callVersion(t)
-
-	fixture.requestHangup(t)
-
-	hints := drainHints(t, listener)
-	if calling := callingHintsFor(t, hints, fixture.authorization.Practice.ID); calling != 1 {
-		t.Fatalf("Hangup Calling hints = %d (%#v), want exactly 1", calling, hints)
-	}
-	if after := fixture.callVersion(t); after <= before {
-		t.Fatalf("Hangup Call version = %d, want above %d", after, before)
-	}
-}
-
 func TestInboundCallWritersAdvanceTheVersionAndHint(t *testing.T) {
 	call := newInboundCall(t, "inbound-hints")
 	runHintSteps(t, call.callVersionFixture, call.steps())

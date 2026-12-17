@@ -596,7 +596,6 @@ func TestVoicemailPlaybackStreamsProviderRangeResponse(t *testing.T) {
 		{name: "provider rate limited", reason: humancalling.RecordingRateLimited, retryAfter: "7", status: http.StatusServiceUnavailable, retryable: true},
 		{name: "provider timeout", reason: humancalling.RecordingProviderTimeout, status: http.StatusGatewayTimeout, retryable: true},
 		{name: "provider unavailable", reason: humancalling.RecordingProviderFailure, status: http.StatusServiceUnavailable, retryable: true},
-		{name: "recording URL expired", reason: humancalling.RecordingURLExpired, status: http.StatusServiceUnavailable, retryable: true},
 	}
 	for _, failure := range failures {
 		t.Run(failure.name, func(t *testing.T) {

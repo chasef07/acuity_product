@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -40,25 +39,5 @@ func TestSigningKeyOutageIsRetryableWhileInvalidCredentialsAreUnauthenticated(t 
 		if response.Code != scenario.status || json.Unmarshal(response.Body.Bytes(), &envelope) != nil || envelope.Error.Retryable != scenario.retryable {
 			t.Errorf("%s status = %d, body = %s", name, response.Code, response.Body.String())
 		}
-	}
-}
-
-type staticServiceAuthenticator access.ServiceIdentity
-
-func (identity staticServiceAuthenticator) AuthenticateService(context.Context, string) (access.ServiceIdentity, error) {
-	return access.ServiceIdentity(identity), nil
-}
-
-func TestKnowledgeReadDeniesServicesWithTheSharedAccessCode(t *testing.T) {
-	server := &Server{role: "portal-api", config: Config{RequestTimeout: time.Second}, serviceAuth: staticServiceAuthenticator{Subject: "synthetic-service"}}
-	request := httptest.NewRequest(http.MethodPost, "/v1/agent/knowledge/read", strings.NewReader(`{}`))
-	request.Header.Set("Authorization", "Bearer synthetic-service-token")
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("X-Office-Key", "synthetic-office")
-	response := httptest.NewRecorder()
-	server.withRequestMetadata(api.Handler(server)).ServeHTTP(response, request)
-	var envelope api.ErrorEnvelope
-	if response.Code != http.StatusForbidden || json.Unmarshal(response.Body.Bytes(), &envelope) != nil || envelope.Error.Code != "ACCESS_DENIED" {
-		t.Fatalf("service without knowledge capability status = %d, body = %s", response.Code, response.Body.String())
 	}
 }

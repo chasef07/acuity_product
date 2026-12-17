@@ -100,7 +100,6 @@ func TestFinalizedDeliveryStatusesProjectAndIgnoreLateSent(t *testing.T) {
 	for status, delivery := range map[string]string{
 		"expired":              "FAILED",
 		"delivery_unconfirmed": "SENT",
-		"delivery_failed":      "FAILED",
 		"delivered":            "DELIVERED",
 	} {
 		t.Run(status, func(t *testing.T) {

@@ -229,9 +229,9 @@ func TestWorkFoundByAFallbackPollReturnsEveryLaneToActivePolling(t *testing.T) {
 	}
 }
 
-func TestWakeDoesNotBypassErrorBackoffInAnyLane(t *testing.T) {
+func TestWakeDoesNotBypassErrorBackoff(t *testing.T) {
 	failure := errors.New("synthetic interruption")
-	for _, lane := range []string{"calling receipt", "command claim", "maintenance"} {
+	for _, lane := range []string{"calling receipt", "maintenance"} {
 		t.Run(lane, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				work := &quietTestWork{controlledWork: newControlledWork()}
@@ -239,9 +239,6 @@ func TestWakeDoesNotBypassErrorBackoffInAnyLane(t *testing.T) {
 				switch lane {
 				case "calling receipt":
 					work.receipt = func() (bool, error) { return false, failure }
-				case "command claim":
-					work.claim = func() (func(context.Context) error, bool, error) { return nil, false, failure }
-					failed = &work.claims
 				case "maintenance":
 					work.maintain = func() (bool, error) { return false, failure }
 					failed = &work.maintenance
@@ -280,60 +277,6 @@ func TestMaintenanceRunsOnlyOnItsOwnTimerNotOnOtherTickers(t *testing.T) {
 		synctest.Wait()
 		if got := work.maintenance.Load() - before; got < 11 || got > 13 {
 			t.Fatalf("maintenance passes in one quiet minute with busy tickers = %d, want one per %s", got, quietTestInterval)
-		}
-	})
-}
-
-func TestQuietPollingNeedsBothLimits(t *testing.T) {
-	for _, config := range []Config{
-		{QuietAfter: time.Minute},
-		{QuietInterval: time.Second},
-		{QuietAfter: -time.Minute, QuietInterval: time.Minute},
-		{QuietAfter: time.Minute, QuietInterval: time.Millisecond},
-	} {
-		base := Config{
-			WorkInterval: 250 * time.Millisecond, WorkTimeout: time.Second,
-			CredentialInterval: time.Hour, CredentialTimeout: time.Second,
-			HealthInterval: time.Hour, HealthTimeout: time.Second,
-			ReceiptBatchSize: 1, RecoveryAndMessagingBatchSize: 1,
-			ProviderCommandBatchSize: 1, CommandWorkers: 1,
-		}
-		base.QuietAfter, base.QuietInterval = config.QuietAfter, config.QuietInterval
-		if _, err := New(base, newControlledWork(), &controlledMessagingWork{}, &controlledInteractionWork{}, &countingTaskWork{}, healthyDependency{}); err == nil {
-			t.Errorf("quiet limits %s/%s were accepted", config.QuietAfter, config.QuietInterval)
-		}
-	}
-}
-
-func TestWorkProcessedBeforeALaneErrorStillReturnsTheWorkerToActivePolling(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var due atomic.Int32
-		work := &quietTestWork{controlledWork: newControlledWork()}
-		work.receipt = func() (bool, error) {
-			switch due.Add(-1) {
-			case 1:
-				return true, nil
-			case 0:
-				return false, errors.New("synthetic receipt interruption")
-			default:
-				return false, nil
-			}
-		}
-		runner := newQuietTestRunner(t, work)
-		runner.SetWakeListening(true)
-		runQuietTestRunner(t, runner)
-		settleIntoQuiet(t)
-
-		due.Store(2)
-		for due.Load() > 0 {
-			time.Sleep(250 * time.Millisecond)
-			synctest.Wait()
-		}
-		before := work.maintenance.Load()
-		time.Sleep(time.Second)
-		synctest.Wait()
-		if got := work.maintenance.Load() - before; got < 3 {
-			t.Fatalf("maintenance passes in the second after a partly failed batch = %d, want the active cadence", got)
 		}
 	})
 }

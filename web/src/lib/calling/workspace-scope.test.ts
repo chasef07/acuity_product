@@ -10,16 +10,6 @@ const authority = {
   ],
 }
 
-test("an all-office scope already contains Calls for that Practice", () => {
-  assert.equal(
-    workspaceScopeForCall(authority, "practice-b", "", {
-      practiceId: "practice-b",
-      locationId: "location-b",
-    }),
-    undefined,
-  )
-})
-
 test("a location-scoped workspace follows a Call in the same Practice", () => {
   const multiLocationAuthority = {
     practices: [

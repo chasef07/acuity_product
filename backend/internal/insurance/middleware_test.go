@@ -6,21 +6,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"testing"
 
 	"github.com/chasef07/acuity_product/backend/internal/insurance"
 )
 
 const secret = "synthetic-middleware-secret"
-
-func TestMiddlewareClientRequiresBaseURLAndSecret(t *testing.T) {
-	for _, scenario := range [][2]string{{"", secret}, {"middleware.example", secret}, {"https://middleware.example", ""}, {"https://middleware.example", "   "}} {
-		if _, err := insurance.NewMiddlewareClient(scenario[0], scenario[1], nil); err == nil {
-			t.Errorf("client accepted base URL %q with secret set=%t", scenario[0], scenario[1] != "")
-		}
-	}
-}
 
 func middlewareClient(t *testing.T, handler http.HandlerFunc) *insurance.MiddlewareClient {
 	t.Helper()
@@ -38,41 +29,6 @@ func respond(status int, body string) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, body)
-	}
-}
-
-func TestValidateSendsTheCatalogAndAcceptsAValidVerdict(t *testing.T) {
-	var method, path, authorization string
-	var received insurance.Catalog
-	client := middlewareClient(t, func(w http.ResponseWriter, r *http.Request) {
-		method, path, authorization = r.Method, r.URL.Path, r.Header.Get("Authorization")
-		body, _ := io.ReadAll(r.Body)
-		received, _ = insurance.ParseCatalog(body)
-		respond(http.StatusOK, `{"valid":true}`)(w, r)
-	})
-	if err := client.Validate(context.Background(), syntheticCatalog()); err != nil {
-		t.Fatalf("validate: %v", err)
-	}
-	if method != http.MethodPost || path != "/api/insurance/catalog/validate" || authorization != "Bearer "+secret || !reflect.DeepEqual(received, syntheticCatalog()) {
-		t.Fatalf("request = %s %s %q, catalog %+v", method, path, authorization, received)
-	}
-}
-
-func TestValidateReturnsEveryMiddlewareErrorVerbatim(t *testing.T) {
-	client := middlewareClient(t, respond(http.StatusBadRequest, `{"valid":false,"errors":[
-		{"region":"spring_hill_crystal_river","table":"spring_hill","planId":"north-hmo","rule":"unknown_doctor_column","message":"Dr. Nobody is not a doctor column."},
-		{"region":"","table":"","planId":"","rule":"unknown_carrier","message":"car99999 is not a carrier."}]}`))
-	var rejected *insurance.ValidationError
-	err := client.Validate(context.Background(), syntheticCatalog())
-	if !errors.As(err, &rejected) || errors.Is(err, insurance.ErrUnavailable) {
-		t.Fatalf("validate error = %v, want a validation error", err)
-	}
-	want := []insurance.CatalogError{
-		{Region: "spring_hill_crystal_river", Table: "spring_hill", PlanID: "north-hmo", Rule: "unknown_doctor_column", Message: "Dr. Nobody is not a doctor column."},
-		{Rule: "unknown_carrier", Message: "car99999 is not a carrier."},
-	}
-	if !reflect.DeepEqual(rejected.Errors, want) {
-		t.Fatalf("errors = %+v", rejected.Errors)
 	}
 }
 

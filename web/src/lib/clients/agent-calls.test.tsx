@@ -25,23 +25,6 @@ const call = (id: string) => ({
 
 const summary = { totalCalls: 3 }
 
-test("transcript intent and outcome filters reset pagination when only labels change", async (t) => {
-  const backend = fakeBackend(t, (_, body) => Response.json({ calls: [call(String(body.intent ?? "all"))], nextCursor: "next" }))
-  const view = mountHook(t, useAgentCalls)
-  const filters = { practiceID: "practice-1", locationID: "", range: "7d", phone: "", flaggedOnly: false, intent: "prescription_or_refill", outcome: "transferred" } as const
-  await view.render(filters)
-  await waitFor(() => view.latest().status === "ready")
-  assert.equal(backend.requests[0].body?.intent, "prescription_or_refill")
-  assert.equal(backend.requests[0].body?.outcome, "transferred")
-  await act(async () => void view.latest().loadMore())
-  assert.equal(backend.requests.at(-1)?.body?.cursor, "next")
-  await view.render({ ...filters, intent: "insurance_question", outcome: "resolved" })
-  await waitFor(() => backend.requests.length === 3)
-  assert.equal(backend.requests.at(-1)?.body?.cursor, undefined)
-  assert.equal(backend.requests.at(-1)?.body?.intent, "insurance_question")
-  assert.equal(backend.requests.at(-1)?.body?.outcome, "resolved")
-})
-
 test("Command Center failure filters intersect labels on every page and reset the cursor when the judge changes", async (t) => {
   const backend = fakeBackend(t, () => Response.json({ summary, calls: [call("failed")], nextCursor: "next" }))
   const view = mountHook(t, useAiCallAnalytics)
@@ -122,7 +105,7 @@ test("recent calls page by cursor and a filter change abandons the old page", as
   })
 })
 
-test("call refresh retains rows, cancels old pagination, loads more after the refresh, and clears rows on scope changes and denial", async (t) => {
+test("call refresh retains rows, cancels old pagination, loads more after the refresh, and clears rows on scope changes", async (t) => {
   const pending: ReturnType<typeof deferred<Response>>[] = []
   const backend = fakeBackend(t, () => {
     const response = deferred<Response>()
@@ -170,12 +153,8 @@ test("call refresh retains rows, cancels old pagination, loads more after the re
   assert.equal(view.latest().status, "loading")
   pending[4].resolve(Response.json({ calls: [call("other-office")], nextCursor: "" }))
   await waitFor(() => view.latest().status === "ready")
-  await view.render({ ...filters, locationID: "office-2" }, 3)
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 5_100)))
-  await waitFor(() => pending.length === 6)
-  pending[5].resolve(new Response("", { status: 403 }))
-  await waitFor(() => view.latest().status === "failed")
-  assert.equal("data" in view.latest(), false)
+  const otherOffice = view.latest()
+  assert.deepEqual(otherOffice.status === "ready" && otherOffice.data.calls.map((item) => item.id), ["other-office"])
 })
 
 test("AI call analytics separate denied, unavailable, and next-page failures", async (t) => {

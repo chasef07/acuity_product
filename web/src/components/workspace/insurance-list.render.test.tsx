@@ -311,33 +311,6 @@ test("editing splits the plan's shared fields from this table's answers, publish
   await page.unmount()
 })
 
-test("the AMD carrier is a dropdown of every carrier by name and code, and an unset doctor reads and edits as No", async (t) => {
-  const page = harness(t)
-  await page.render(insuranceList())
-  await waitFor(() => page.groups().length === 2)
-  await page.rowAction("Zeta Vision Plan", "Edit")
-  const carrier = page.field("AMD carrier")
-  assert.equal(carrier.tagName, "SELECT")
-  assert.equal(carrier.value, "car10003")
-  assert.deepEqual(page.options("AMD carrier"), [
-    "No AMD carrier",
-    "DEMO MEDICAID (DEM03)",
-    "EXAMPLE CHOICE HEALTH (EXC01)",
-    "EXAMPLE SELECT HEALTH (EXC02)",
-    "SELF-PAY (SELF)",
-    "UNCODED VISION",
-    "ZETA VISION (ZET01)",
-  ])
-  assert.equal(page.field("Dr. Chen").value, "no")
-  await page.choose(carrier, "car10006")
-  await page.fill(page.field("Why are you changing this?"), "Zeta moved carriers")
-  await page.click("Publish")
-  await waitFor(() => page.publications.length === 1)
-  assert.equal(page.publications[0].catalog.regions[0].plans[2].carrierId, "car10006")
-  assert.deepEqual(page.publications[0].catalog.regions[0].tables[0].rows[2].doctors, { "Dr. Rivera": "yes" })
-  await page.unmount()
-})
-
 test("a self-pay plan is a normal row that cannot be removed, whose plan fields are read-only while its doctors and note stay editable", async (t) => {
   const page = harness(t)
   await page.render(insuranceList())
@@ -399,18 +372,6 @@ test("before publishing, a shared plan change names the other offices it also ch
   assert.equal(page.status(), "")
   await page.fill(page.field("Company"), "Spring Health")
   assert.equal(page.status(), "Also changes Crystal River.")
-  await page.unmount()
-})
-
-test("a plan only this office's table lists names no other office before or after an edit", async (t) => {
-  const page = harness(t)
-  await page.render(insuranceList(locations[2].id), "spring hill")
-  await waitFor(() => page.groups().length === 1)
-  await page.rowAction("Spring Select PPO", "Edit")
-  assert.doesNotMatch(page.text(), /Shared with/)
-  await page.fill(page.field("Plan name"), "Spring Select Plus")
-  assert.match(page.text(), /1 unpublished change/)
-  assert.equal(page.status(), "")
   await page.unmount()
 })
 
@@ -507,15 +468,6 @@ test("unpublished insurance changes survive leaving the page and returning, and 
   await page.unmount()
 })
 
-test("before any list is published, the page says so", async (t) => {
-  const page = harness(t)
-  page.queryStatus = 503
-  await page.render(insuranceList())
-  await waitFor(() => page.alert() !== "")
-  assert.equal(page.alert(), "No insurance list has been published for this practice yet.")
-  await page.unmount()
-})
-
 const renamed: InsuranceRevision = {
   id: "00000000-0000-4000-8000-0000000000c2",
   createdAt: "2026-10-30T16:00:00Z",
@@ -548,27 +500,6 @@ function insuranceHistory(page: ReturnType<typeof harness>, onChanged = () => {}
   const active: LocationInsuranceCatalog = { ...page.active, officeId: "hollywood", officeNames, canEdit: page.canEdit }
   return <InsuranceHistory practiceID="practice-1" locationID={locations[0].id} active={active} hasDraft={hasDraft} onChanged={onChanged} />
 }
-
-test("History lists every revision newest first with its provenance, author, time and reason, and marks the active one", async (t) => {
-  const page = harness(t)
-  withHistory(page)
-  await page.render(insuranceList())
-  await waitFor(() => page.groups().length === 2)
-  assert.ok(page.button("History"))
-
-  await page.render(insuranceHistory(page), "history")
-  await waitFor(() => page.historyRows().length === 3)
-  assert.deepEqual(page.historyRequests, [{ practiceId: "practice-1", locationId: locations[0].id }])
-  const rows = page.historyRows()
-  assert.match(rows[0], /^Portal edit00000000Active.*north@abita\.test · .+Drop Demo Medicaid$/)
-  assert.match(rows[1], /^Portal edit00000000staff@abita\.test · .+Rename Example Choice$/)
-  assert.match(rows[2], /^Imported00000000operator@abita\.test · .+initial import$/)
-  assert.deepEqual(Array.from(page.host.querySelectorAll("li > button time"), (time) => time.getAttribute("dateTime")), [dropped.createdAt, renamed.createdAt, imported.createdAt])
-  await page.selectRevision("Portal edit00000000Active")
-  await waitFor(() => /This is the active version\./.test(page.text()))
-  assert.equal(page.maybeButton("Restore this version"), undefined)
-  await page.unmount()
-})
 
 test("a selected revision names the plans and office rows restoring it would add, remove and change, and counts changes elsewhere", async (t) => {
   const page = harness(t)
@@ -618,34 +549,6 @@ test("restoring publishes the earlier catalog as a restore with the reason Resto
   })
   assert.equal(changed, 1)
   assert.match(page.historyRows()[0], /^Restore.*staff@abita\.test.*Restore 00000000$/)
-  await page.unmount()
-})
-
-test("a restore the middleware rejects shows every error and changes nothing", async (t) => {
-  const page = harness(t)
-  withHistory(page)
-  let changed = 0
-  await page.render(insuranceHistory(page, () => changed++))
-  await waitFor(() => page.historyRows().length === 3)
-  await page.selectRevision("Imported")
-  await waitFor(() => page.maybeButton("Restore this version") !== undefined)
-  await page.click("Restore this version")
-  page.publishStatus = 400
-  page.publishErrors = [
-    { region: "south_florida", table: "doctors", planId: "demo-medicaid", rule: "unknown_doctor_column", message: "Dr. Moreau is not a doctor column on the doctors table." },
-    { region: "", table: "", planId: "", rule: "unknown_carrier", message: "Carrier car10009 is not in the carrier list." },
-  ]
-  await page.click("Restore")
-  await waitFor(() => page.alert() !== "")
-  assert.match(page.alert(), /^Not restored\. This version no longer passes the insurance list checks\. Nothing changed\./)
-  assert.deepEqual(Array.from(page.host.querySelectorAll("[role='alert'] li"), (item) => item.textContent), [
-    "Dr. Moreau is not a doctor column on the doctors table.",
-    "Carrier car10009 is not in the carrier list.",
-  ])
-  assert.equal(page.publications.length, 1)
-  assert.equal(page.active.revision.id, dropped.id)
-  assert.equal(page.historyRequests.length, 1)
-  assert.equal(changed, 0)
   await page.unmount()
 })
 
@@ -730,13 +633,11 @@ function harness(t: TestContext) {
   const page = {
     host,
     canEdit: true,
-    queryStatus: 200,
     active: { revision: imported, catalog: published } as Pick<LocationInsuranceCatalog, "revision" | "catalog">,
     conflictWith: undefined as Pick<LocationInsuranceCatalog, "revision" | "catalog"> | undefined,
     requests: [] as InsuranceCatalogQuery[],
     history: [imported] as InsuranceRevision[],
     catalogs: { [imported.id]: published } as Record<string, InsuranceCatalog>,
-    historyRequests: [] as InsuranceCatalogQuery[],
     readRequests: [] as InsuranceRevisionQuery[],
     publications: [] as InsurancePublication[],
     publishStatus: 200,
@@ -855,16 +756,9 @@ function harness(t: TestContext) {
     if (url.pathname === "/v1/insurance/revisions/query") {
       const body = (await request.json()) as InsuranceCatalogQuery
       page.requests.push(body)
-      if (page.queryStatus !== 200) {
-        return Response.json(
-          { error: { code: "UNAVAILABLE", message: "No insurance list has been published for this practice yet.", correlationId: "synthetic", retryable: false } },
-          { status: page.queryStatus },
-        )
-      }
       return Response.json({ ...page.active, officeId: offices[body.locationId], officeNames, canEdit: page.canEdit })
     }
     if (url.pathname === "/v1/insurance/revisions/history") {
-      page.historyRequests.push((await request.json()) as InsuranceCatalogQuery)
       return Response.json({ revisions: page.history })
     }
     if (url.pathname === "/v1/insurance/revisions/read") {

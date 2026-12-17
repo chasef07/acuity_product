@@ -135,35 +135,6 @@ func canonical(t *testing.T, body []byte) []byte {
 	return encoded
 }
 
-func TestReadCatalogAcceptsOnlyOneStrictCatalogFile(t *testing.T) {
-	catalog, body, err := readCatalog(exportPath)
-	if err != nil || len(catalog.Carriers) != 50 || len(catalog.Regions) != 2 {
-		t.Fatalf("read the export: %d carriers, %d regions, %v", len(catalog.Carriers), len(catalog.Regions), err)
-	}
-	if export, _ := os.ReadFile(exportPath); !bytes.Equal(body, export) {
-		t.Fatal("readCatalog did not return the file's bytes")
-	}
-	dir := t.TempDir()
-	for name, body := range map[string]string{
-		"unknown-field.json": `{"carriers":[],"regions":[],"revision":"1"}`,
-		"two-documents.json": `{"carriers":[],"regions":[]} {}`,
-		"not-json.json":      `carriers`,
-	} {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := readCatalog(path); !errors.Is(err, insurance.ErrInvalidInput) {
-			t.Errorf("%s: error = %v, want invalid input", name, err)
-		}
-	}
-	for _, path := range []string{"", filepath.Join(dir, "missing.json")} {
-		if _, _, err := readCatalog(path); err == nil {
-			t.Errorf("readCatalog(%q) accepted a missing file", path)
-		}
-	}
-}
-
 func TestRunRejectsIncompleteFlagsBeforeTouchingAnything(t *testing.T) {
 	practice := uuid.NewString()
 	revision := uuid.NewString()

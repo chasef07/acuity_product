@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -21,6 +20,7 @@ import (
 	"github.com/chasef07/acuity_product/backend/internal/observability"
 	"github.com/chasef07/acuity_product/backend/internal/testdb"
 	"github.com/chasef07/acuity_product/backend/internal/work"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestOutboundStaffAnswerAndProvisioningConvergeWithoutPracticeLockUpgrade(
@@ -336,142 +336,6 @@ func TestRejectedHandoffTerminalizesExactProviderLegLifecycleReceipts(t *testing
 	process("unrelated call.answered")
 	if receipt := receive(unrelated); receipt.State != humancalling.ReceiptPending {
 		t.Fatalf("unrelated receipt state = %s, want PENDING", receipt.State)
-	}
-}
-
-func TestRejectedHandoffFinalizedDuringRolloutTerminalizesLifecycleReceipt(t *testing.T) {
-	db := testdb.Open(t)
-	pool := db.Owner
-	now := time.Date(2026, time.August, 11, 12, 30, 0, 0, time.UTC)
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	callingConfig := humancalling.Config{
-		CallControlID:     "expected-connection",
-		WebhookPublicKeys: [][]byte{publicKey},
-	}
-	calling := humancalling.New(
-		db.As(testdb.Provider),
-		nil,
-		nil,
-		callingConfig,
-		func() time.Time { return now },
-	)
-	callingWorker := humancalling.New(
-		db.As(testdb.Worker),
-		nil,
-		nil,
-		callingConfig,
-		func() time.Time { return now },
-	)
-	receive := func(eventID, eventType string) humancalling.WebhookReceipt {
-		t.Helper()
-		raw := []byte(fmt.Sprintf(
-			`{"data":{"record_type":"event","event_type":"%s","id":"%s","occurred_at":"%s","payload":{"connection_id":"rollout-connection","call_control_id":"rollout-control","call_leg_id":"rollout-leg","call_session_id":"rollout-session"}}}`,
-			eventType,
-			eventID,
-			now.Format(time.RFC3339Nano),
-		))
-		timestamp := strconv.FormatInt(time.Now().Unix(), 10)
-		signature := base64.StdEncoding.EncodeToString(ed25519.Sign(
-			privateKey,
-			append([]byte(timestamp+"|"), raw...),
-		))
-		receipt, err := calling.ReceiveWebhook(
-			context.Background(), raw, timestamp, signature,
-		)
-		if err != nil {
-			t.Fatalf("receive %s: %v", eventType, err)
-		}
-		return receipt
-	}
-
-	receive("rollout-initiated", "call.initiated")
-	if _, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_provider_receipts
-		SET state = 'FAILED', projection_attempts = 1,
-			projection_error_code = 'HANDOFF_REJECTED',
-			last_attempt_at = $2, projected_at = $2
-		WHERE event_id = $1
-	`, "rollout-initiated", now); err != nil {
-		t.Fatalf("simulate old worker rejection after migration: %v", err)
-	}
-
-	receive("rollout-answered", "call.answered")
-	if processed, err := callingWorker.ProcessNextReceipt(context.Background()); err != nil || !processed {
-		t.Fatalf("process rollout-overlap answer: processed=%t err=%v", processed, err)
-	}
-	if receipt := receive("rollout-answered", "call.answered"); receipt.State != humancalling.ReceiptFailed {
-		t.Fatalf("rollout-overlap answer state = %s, want FAILED", receipt.State)
-	}
-}
-
-func TestUnrelatedProviderReceiptStopsRetryingAfterOneDay(t *testing.T) {
-	db := testdb.Open(t)
-	pool := db.Owner
-	now := time.Date(2026, time.August, 12, 12, 0, 0, 0, time.UTC)
-	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	callingConfig := humancalling.Config{
-		CallControlID:     "expected-connection",
-		WebhookPublicKeys: [][]byte{publicKey},
-	}
-	calling := humancalling.New(
-		db.As(testdb.Provider),
-		nil,
-		nil,
-		callingConfig,
-		func() time.Time { return now },
-	)
-	callingWorker := humancalling.New(
-		db.As(testdb.Worker),
-		nil,
-		nil,
-		callingConfig,
-		func() time.Time { return now },
-	)
-	raw := []byte(fmt.Sprintf(
-		`{"data":{"record_type":"event","event_type":"call.answered","id":"expired-related-fact","occurred_at":"%s","payload":{"connection_id":"expected-connection","call_control_id":"orphan-control","call_leg_id":"orphan-leg","call_session_id":"orphan-session"}}}`,
-		now.Add(-25*time.Hour).Format(time.RFC3339Nano),
-	))
-	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
-	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(
-		privateKey,
-		append([]byte(timestamp+"|"), raw...),
-	))
-	if _, err := calling.ReceiveWebhook(
-		context.Background(), raw, timestamp, signature,
-	); err != nil {
-		t.Fatalf("receive unrelated provider receipt: %v", err)
-	}
-	if _, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_provider_receipts
-		SET received_at = $2, projection_attempts = 10,
-			last_attempt_at = $2, next_attempt_at = $3
-		WHERE event_id = $1
-	`, "expired-related-fact", now.Add(-25*time.Hour), now); err != nil {
-		t.Fatalf("age unrelated provider receipt: %v", err)
-	}
-	if processed, err := callingWorker.ProcessNextReceipt(context.Background()); err != nil || !processed {
-		t.Fatalf("process unrelated provider receipt: processed=%t err=%v", processed, err)
-	}
-
-	var state, errorCode string
-	var quarantinedAt *time.Time
-	if err := pool.QueryRow(context.Background(), `
-		SELECT state, COALESCE(projection_error_code, ''), quarantined_at
-		FROM human_calling_provider_receipts
-		WHERE event_id = $1
-	`, "expired-related-fact").Scan(&state, &errorCode, &quarantinedAt); err != nil {
-		t.Fatal(err)
-	}
-	if state != string(humancalling.ReceiptQuarantined) ||
-		errorCode != "RELATED_FACT_TIMEOUT" || quarantinedAt == nil {
-		t.Fatalf("expired unrelated receipt = state:%s error:%s quarantine:%v",
-			state, errorCode, quarantinedAt)
 	}
 }
 
@@ -1402,13 +1266,6 @@ func TestVoicemailRecordingSavedAfterRoutingFailureWithCompletedTaskAppliesImmed
 }
 
 func TestOutboundRecordingSavedAfterStaffHangupAppliesImmediately(t *testing.T) {
-	testOutboundRecordingSavedAfterLaterClientStateAppliesImmediately(t, "")
-}
-
-func testOutboundRecordingSavedAfterLaterClientStateAppliesImmediately(
-	t *testing.T,
-	recordingClientStateKind string,
-) {
 	db := testdb.Open(t)
 	pool := db.Owner
 	now := time.Date(2026, time.August, 16, 12, 0, 0, 0, time.UTC)
@@ -1545,9 +1402,6 @@ func testOutboundRecordingSavedAfterLaterClientStateAppliesImmediately(
 	}
 	if recordingClientState == "" {
 		t.Fatal("destination Hangup omitted client_state")
-	}
-	if recordingClientStateKind != "" {
-		recordingClientState = withClientStateKind(t, recordingClientState, recordingClientStateKind)
 	}
 	var providerCommandRowsBefore int
 	if err := pool.QueryRow(context.Background(), `

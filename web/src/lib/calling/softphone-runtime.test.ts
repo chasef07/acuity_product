@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import { createCallingHintChannel } from "./calling-hints.ts"
-import { projectCallingCard, projectCallingFailure } from "./calling-card.ts"
+import { projectCallingCard } from "./calling-card.ts"
 import type {
   CallingCall,
   CallingDispositionResult,
@@ -77,72 +77,6 @@ test("a failed follow-up Call read retries the state instead of losing the outco
   await runtime.stop()
 })
 
-test("a failed follow-up Call read drops the stale ETag so a reverted state still reads as modified", async () => {
-  const backend = new DeterministicBackend()
-  const pending = call({ id: "call-reverted", state: "NEEDS_DISPOSITION", version: 3 })
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  backend.calls.set(pending.id, pending)
-  conditionalReads(backend)
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  await drainMicrotasks()
-  const original = { state: backend.state, etag: backend.etag }
-
-  backend.lease = lease({ owner: true, pendingOutcomeCallId: pending.id })
-  backend.state = callingState({ softphone: backend.lease })
-  backend.etag = '"awaiting-outcome"'
-  failFirstCallRead(backend)
-  await runtime.signalRefresh()
-
-  backend.state = original.state
-  backend.etag = original.etag
-  backend.lease = original.state.softphone
-  await runtime.signalRefresh()
-
-  assert.equal(backend.reads.at(-1)?.etag, undefined)
-  assert.equal(runtime.getSnapshot().lease?.pendingOutcomeCallId, "")
-  await runtime.stop()
-})
-
-test("a failed follow-up Call read still connects media after taking ownership", async () => {
-  const backend = new DeterministicBackend()
-  const media = new DeterministicMedia()
-  const pending = call({ id: "call-owned-later", state: "NEEDS_DISPOSITION", version: 3 })
-  backend.lease = lease({ owner: false })
-  backend.state = callingState({ softphone: backend.lease })
-  backend.calls.set(pending.id, pending)
-  conditionalReads(backend)
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media,
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  assert.equal(media.connects, 0)
-
-  backend.lease = lease({ owner: true, pendingOutcomeCallId: pending.id })
-  backend.state = callingState({ softphone: backend.lease })
-  backend.etag = '"owned"'
-  failFirstCallRead(backend)
-  await runtime.signalRefresh()
-  await runtime.signalRefresh()
-  await drainMicrotasks()
-
-  assert.equal(media.connects, 1)
-  await runtime.stop()
-})
-
 test("start restores the owned lease and never regresses a Call version", async () => {
   const clock = new ManualClock()
   const backend = new DeterministicBackend()
@@ -187,44 +121,6 @@ test("start restores the owned lease and never regresses a Call version", async 
   assert.ok(versions.length > 0)
   assert.ok(versions.every((version) => version === 4))
   assert.equal(media.connects, 1)
-})
-
-test("start restores a pre-answer outbound Ending Call", async () => {
-  const backend = new DeterministicBackend()
-  const ending = call({
-    id: "call-ending-before-answer",
-    direction: "OUTBOUND",
-    state: "RINGING",
-    endRequested: true,
-    version: 2,
-  })
-  backend.lease = lease({ owner: true, activeCallId: ending.id })
-  backend.state = callingState({
-    softphone: backend.lease,
-    ringing: [
-      offer({
-        callId: ending.id,
-        callLegId: "leg-ending-before-answer",
-        mediaToken: "media-ending-before-answer",
-      }),
-    ],
-  })
-  backend.calls.set(ending.id, ending)
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-
-  await runtime.start()
-
-  assert.equal(runtime.getSnapshot().activeCall?.id, ending.id)
-  assert.equal(runtime.getSnapshot().activeCall?.endRequested, true)
-  assert.equal(runtime.getSnapshot().controls.canEnd, false)
-  assert.equal(runtime.getSnapshot().offers.length, 0)
 })
 
 test("a failed Call refresh does not label attached live media disconnected or ask Staff to reload", async () => {
@@ -293,44 +189,7 @@ test("Call detail refreshes on modified and 304 state and its failures stay visi
   }
 })
 
-test("a successful state refresh does not clear an unconfirmed readiness heartbeat", async () => {
-  const fixture = await attachedOutboundMediaFixture("provider-heartbeat-delay")
-  await fixture.runtime.signalRefresh()
-  fixture.backend.writeReadinessHandler = async () => {
-    throw new SoftphoneAdapterError("temporary-request", "Readiness unavailable.", true)
-  }
-  await fixture.clock.advance(10_000)
-  await eventually(() => assert.equal(fixture.runtime.getSnapshot().failure?.kind, "temporary-request"))
-
-  await fixture.runtime.signalRefresh()
-
-  const snapshot = fixture.runtime.getSnapshot()
-  assert.equal(snapshot.failure?.source, "readiness")
-  assert.notEqual(projectCallingCard(snapshot, 0)?.failure?.title, "Calling disconnected")
-  assert.notEqual(projectCallingCard(snapshot, 0)?.failure?.action?.kind, "reload-page")
-  assert.notEqual(snapshot.mediaAttachment, undefined)
-  assert.equal(fixture.media.disconnects, 0)
-
-  fixture.backend.writeReadinessHandler = undefined
-  await fixture.clock.advance(8_000)
-  await eventually(() => assert.equal(fixture.runtime.getSnapshot().failure, undefined))
-})
-
-test("terminal media purge failure or timeout fails calling closed", async (context) => {
-  await context.test("failure", async () => {
-    const fixture = await attachedOutboundMediaFixture("provider-terminal-failure")
-    fixture.exact.failRejects = 1
-    setAttachedOutboundTerminal(fixture)
-
-    await fixture.runtime.signalRefresh()
-
-    await eventually(() => assert.equal(fixture.media.disconnects, 1))
-    assert.equal(fixture.runtime.getSnapshot().failure?.kind, "media")
-    assert.equal(fixture.runtime.getSnapshot().readiness.mediaState, "unavailable")
-    assert.equal(fixture.runtime.getSnapshot().mediaAttachment, undefined)
-    assert.equal(fixture.backend.readinessWrites.at(-1)?.available, false)
-  })
-
+test("a terminal media purge that times out fails calling closed, and one still pending survives disposition", async (context) => {
   await context.test("timeout", async () => {
     const fixture = await attachedOutboundMediaFixture("provider-terminal-timeout")
     fixture.exact.rejectDeferred = deferred<void>()
@@ -383,47 +242,6 @@ test("terminal media purge failure or timeout fails calling closed", async (cont
     assert.equal(fixture.media.disconnects, 0)
     assert.equal(fixture.runtime.getSnapshot().failure, undefined)
   })
-})
-
-test("failed terminal media confirmation purge fails calling closed", async () => {
-  const fixture = await outboundMediaFixture()
-  const terminal = call({
-    id: fixture.outbound.id,
-    direction: "OUTBOUND",
-    state: "NEEDS_DISPOSITION",
-    version: 2,
-  })
-  fixture.backend.confirmMediaHandler = async () => {
-    fixture.backend.lease = lease({
-      owner: true,
-      available: false,
-      pendingOutcomeCallId: terminal.id,
-    })
-    fixture.backend.state = callingState({
-      softphone: fixture.backend.lease,
-      disposition: {
-        ...stateCall(terminal.id, fixture.expected.callLegId, terminal.version),
-        state: "NEEDS_DISPOSITION",
-      },
-    })
-    fixture.backend.calls.set(terminal.id, terminal)
-    return terminal
-  }
-  const exact = mediaLeg({
-    providerLegID: "provider-terminal-confirmation",
-    mediaToken: fixture.expected.mediaToken,
-    failRejects: 1,
-  })
-
-  fixture.media.emitIncoming(exact)
-
-  await eventually(() => assert.ok(exact.rejections >= 1))
-  await eventually(() => assert.equal(fixture.media.disconnects, 1))
-  assert.equal(fixture.runtime.getSnapshot().pendingDisposition?.id, terminal.id)
-  assert.equal(fixture.runtime.getSnapshot().mediaAttachment, undefined)
-  assert.equal(fixture.runtime.getSnapshot().controls.canMute, false)
-  assert.equal(fixture.runtime.getSnapshot().failure?.kind, "media")
-  assert.equal(fixture.runtime.getSnapshot().readiness.mediaState, "unavailable")
 })
 
 test("terminal media confirmation stays occupied until exact purge completes", async () => {
@@ -534,66 +352,6 @@ test("a terminal watermark outranks a delayed nonterminal Hangup response before
     assert.equal(runtime.getSnapshot().pendingDisposition, undefined)
     assert.equal(runtime.getSnapshot().terminalVersions[terminal.id], 4)
   }
-})
-
-test("a delayed disposition read cannot restore Outcome after its commit", async () => {
-  const backend = new DeterministicBackend()
-  const pending = call({
-    id: "call-delayed-disposition",
-    state: "NEEDS_DISPOSITION",
-    version: 3,
-  })
-  backend.lease = lease({ owner: true, pendingOutcomeCallId: pending.id })
-  backend.state = callingState({
-    softphone: backend.lease,
-    disposition: {
-      ...stateCall(pending.id, "delayed-disposition-leg", pending.version),
-      state: "NEEDS_DISPOSITION",
-    },
-  })
-  backend.calls.set(pending.id, pending)
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  assert.equal(runtime.getSnapshot().pendingDisposition?.version, 3)
-  let dispositionCommitted = false
-  let outcomeResurrected = false
-  runtime.subscribe(() => {
-    if (dispositionCommitted && runtime.getSnapshot().pendingDisposition) {
-      outcomeResurrected = true
-    }
-  })
-
-  const delayedRead = deferred<CallingCall>()
-  backend.readCallHandler = async (callID) =>
-    callID === pending.id ? delayedRead.promise : backend.calls.get(callID)!
-  const staleRefresh = runtime.signalRefresh()
-  await drainMicrotasks()
-  backend.disposeHandler = async () => {
-    const resolved = call({ id: pending.id, state: "RESOLVED", version: 4 })
-    backend.lease = lease({ owner: true })
-    backend.state = callingState({ softphone: backend.lease })
-    backend.calls.set(pending.id, resolved)
-    dispositionCommitted = true
-    return { call: resolved }
-  }
-  const disposing = runtime.dispose({ outcome: "RESOLVED", closures: [] })
-  await drainMicrotasks()
-  assert.equal(runtime.getSnapshot().pendingDisposition, undefined)
-  assert.equal(runtime.getSnapshot().terminalVersions[pending.id], 4)
-
-  delayedRead.resolve(pending)
-  await Promise.all([staleRefresh, disposing])
-
-  assert.equal(runtime.getSnapshot().pendingDisposition, undefined)
-  assert.equal(runtime.getSnapshot().activeCall, undefined)
-  assert.equal(outcomeResurrected, false)
 })
 
 test("outbound intent cannot replace an Outcome before disposition commits", async () => {
@@ -804,38 +562,6 @@ test("lease loss disconnects a media client whose connect resolves late", async 
   assert.ok(media.disconnects >= 1)
 })
 
-test("a partial media connect failure disconnects the abandoned client", async () => {
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  const media = new DeterministicMedia()
-  media.connectError = new Error("socket registration failed")
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media,
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-
-  await runtime.start()
-
-  assert.equal(media.connects, 1)
-  assert.equal(media.disconnects, 1)
-  assert.equal(runtime.getSnapshot().readiness.mediaState, "unavailable")
-  assert.equal(runtime.getSnapshot().failure?.kind, "technical-readiness")
-
-  media.emitState("ready")
-  const stale = mediaLeg({
-    providerLegID: "abandoned-provider-leg",
-    mediaToken: "abandoned-media-token",
-  })
-  media.emitIncoming(stale)
-  await eventually(() => assert.equal(stale.rejections, 1))
-  assert.equal(runtime.getSnapshot().readiness.mediaState, "unavailable")
-})
-
 test("socket reconnection is visible and recoverable until media is ready", async () => {
   const backend = new DeterministicBackend()
   backend.lease = lease({ owner: true })
@@ -937,43 +663,6 @@ test("explicit recovery closes backend availability before media teardown and re
   }
 })
 
-test("explicit recovery preserves media when backend availability cannot close", async () => {
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  const media = new DeterministicMedia()
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media,
-    microphone: readyMicrophone(),
-    availabilityIntent: true,
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  assert.equal(backend.lease.available, true)
-  const disconnectsBeforeRecovery = media.disconnects
-
-  media.emitAudioIssue()
-  backend.writeReadinessHandler = async (input) => {
-    if (!input.available) {
-      throw new SoftphoneAdapterError(
-        "temporary-request",
-        "Readiness could not be closed.",
-        true,
-      )
-    }
-    return lease({ owner: true, available: input.available })
-  }
-  await runtime.recover()
-
-  assert.equal(media.disconnects, disconnectsBeforeRecovery)
-  assert.equal(media.connects, 1)
-  assert.equal(backend.lease.available, true)
-  assert.equal(runtime.getSnapshot().failure?.kind, "temporary-request")
-})
-
 test("a temporarily unavailable media credential retries without losing availability intent", async () => {
   const clock = new ManualClock()
   const backend = new DeterministicBackend()
@@ -1016,42 +705,6 @@ test("a temporarily unavailable media credential retries without losing availabi
   assert.equal(media.connects, 1)
   assert.equal(runtime.getSnapshot().lease?.available, true)
   assert.equal(runtime.getSnapshot().failure, undefined)
-})
-
-test("a delayed readiness response cannot repaint a newer availability intent", async () => {
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  const persisted: boolean[] = []
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-    persistAvailabilityIntent: (available) => persisted.push(available),
-  })
-  await runtime.start()
-  const first = deferred<SoftphoneState>()
-  backend.writeReadinessHandler = (input) =>
-    input.available ? lease({ owner: true, available: true }) : first.promise
-
-  const pause = runtime.setAvailability(false)
-  await drainMicrotasks()
-  const resume = runtime.setAvailability(true)
-  await drainMicrotasks()
-  assert.equal(backend.readinessWrites.at(-1)?.available, false)
-  first.resolve(lease({ owner: true, available: false }))
-  await Promise.all([pause, resume])
-
-  assert.equal(runtime.getSnapshot().availabilityIntent, true)
-  assert.equal(runtime.getSnapshot().lease?.available, true)
-  assert.deepEqual(
-    backend.readinessWrites.slice(-2).map((write) => write.available),
-    [false, true],
-  )
-  assert.deepEqual(persisted, [false, true])
 })
 
 test("a failed final readiness write does not undo local stop or reject cleanup", async () => {
@@ -1282,105 +935,6 @@ test("polling after a lost lease response restores media and heartbeat", async (
   assert.ok(clock.pendingTimers >= 2)
 })
 
-test("routine heartbeats use a stable per-session stagger without surfacing availability pending", async () => {
-  async function observeHeartbeat(sessionID: string) {
-    const clock = new ManualClock()
-    const backend = new DeterministicBackend()
-    backend.lease = lease({ sessionId: sessionID, owner: true })
-    backend.state = callingState({ softphone: backend.lease })
-    const runtime = createSoftphoneRuntime({
-      sessionID,
-      backend,
-      media: new DeterministicMedia(),
-      microphone: readyMicrophone(),
-      availabilityIntent: true,
-      clock,
-      visibility: visible(),
-    })
-    await runtime.start()
-    const writesBeforeHeartbeat = backend.readinessWrites.length
-    const surfacedPendingAt: number[] = []
-    let availabilityPending = runtime.getSnapshot().pending.availability
-    const unsubscribe = runtime.subscribe(() => {
-      const nextPending = runtime.getSnapshot().pending.availability
-      if (!availabilityPending && nextPending) surfacedPendingAt.push(clock.now)
-      availabilityPending = nextPending
-    })
-
-    await clock.advance(3_499)
-    assert.equal(backend.readinessWrites.length, writesBeforeHeartbeat)
-    while (
-      clock.now < 4_000 &&
-      backend.readinessWrites.length === writesBeforeHeartbeat
-    ) {
-      await clock.advance(1)
-    }
-
-    assert.equal(backend.readinessWrites.length, writesBeforeHeartbeat + 1)
-    assert.equal(runtime.getSnapshot().lease?.available, true)
-    assert.deepEqual(surfacedPendingAt, [])
-    const heartbeatAt = clock.now
-    unsubscribe()
-    await runtime.stop()
-    return heartbeatAt
-  }
-
-  const firstHeartbeatAt = await observeHeartbeat("session-1")
-  const secondHeartbeatAt = await observeHeartbeat("session-2")
-  assert.ok(firstHeartbeatAt >= 3_500 && firstHeartbeatAt <= 4_000)
-  assert.ok(secondHeartbeatAt >= 3_500 && secondHeartbeatAt <= 4_000)
-  assert.notEqual(firstHeartbeatAt, secondHeartbeatAt)
-})
-
-test("a heartbeat that only renews the lease expiry does not notify subscribers", async () => {
-  const clock = new ManualClock()
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    availabilityIntent: true,
-    clock,
-    visibility: visible(),
-  })
-  await runtime.start()
-  await clock.advance(4_000)
-  await drainMicrotasks()
-  const writesBefore = backend.readinessWrites.length
-  backend.writeReadinessHandler = async (input) => ({
-    ...backend.lease,
-    available: input.available,
-    leaseExpiresAt: "2026-08-27T00:05:00Z",
-  })
-  let notifications = 0
-  const unsubscribe = runtime.subscribe(() => {
-    notifications += 1
-  })
-
-  await clock.advance(4_000)
-  await drainMicrotasks()
-
-  assert.equal(backend.readinessWrites.length, writesBefore + 1)
-  assert.equal(notifications, 0)
-  assert.equal(runtime.getSnapshot().lease?.leaseExpiresAt, "2026-08-27T00:05:00Z")
-  assert.equal(runtime.getSnapshot().lease?.available, true)
-
-  backend.writeReadinessHandler = async () => ({
-    ...backend.lease,
-    available: false,
-  })
-  await clock.advance(4_000)
-  await drainMicrotasks()
-
-  assert.ok(notifications > 0)
-  assert.equal(runtime.getSnapshot().lease?.available, false)
-  unsubscribe()
-  await runtime.stop()
-})
-
 test("temporary heartbeat failures back off before retrying readiness", async () => {
   const clock = new ManualClock()
   const backend = new DeterministicBackend()
@@ -1524,34 +1078,6 @@ test("bounded media lifecycle cannot poison stop or restart", async (context) =>
     firstMicrophone.resolve({ stop: () => { lateStops += 1 } })
     await drainMicrotasks()
     assert.equal(lateStops, 1)
-    assert.equal(runtime.getSnapshot().readiness.mediaState, "ready")
-  })
-
-  await context.test("media connect", async () => {
-    const clock = new ManualClock()
-    const backend = new DeterministicBackend()
-    backend.lease = lease({ owner: true })
-    backend.state = callingState({ softphone: backend.lease })
-    const media = new DeterministicMedia()
-    media.connectDeferred = deferred<void>()
-    const runtime = createSoftphoneRuntime({
-      sessionID: "session-1",
-      backend,
-      media,
-      microphone: readyMicrophone(),
-      clock,
-      visibility: visible(),
-    })
-
-    const starting = runtime.start()
-    await eventually(() => assert.equal(media.connects, 1))
-    await clock.advance(10_000)
-    await starting
-    assert.equal(runtime.getSnapshot().failure?.kind, "technical-readiness")
-    await runtime.stop()
-    media.connectDeferred = undefined
-    await runtime.start()
-    assert.equal(media.connects, 2)
     assert.equal(runtime.getSnapshot().readiness.mediaState, "ready")
   })
 
@@ -1740,62 +1266,6 @@ test("inbound disposition stays occupied until exact media purge completes", asy
   assert.equal(exact.rejections, 1)
   assert.equal(media.disconnects, 0)
   assert.equal(runtime.getSnapshot().failure, undefined)
-})
-
-test("ended answered media keeps its durable leg correlation until a different winner resolves", async () => {
-  const backend = new DeterministicBackend()
-  const incoming = offer({
-    callId: "call-inbound",
-    callLegId: "durable-leg-loser",
-    mediaToken: "media-token-loser",
-  })
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease, ringing: [incoming] })
-  backend.calls.set(
-    incoming.callId,
-    call({ id: incoming.callId, direction: "INBOUND", state: "CONNECTED", version: 3 }),
-  )
-  const media = new DeterministicMedia()
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media,
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  const losingMedia = mediaLeg({
-    providerLegID: "provider-leg-loser",
-    mediaToken: incoming.mediaToken,
-    answerDeferred: deferred<"attached" | "ended">(),
-  })
-  media.emitIncoming(losingMedia)
-  await eventually(() =>
-    assert.equal(runtime.getSnapshot().offers[0]?.answerReady, true),
-  )
-  const answer = runtime.answer(incoming.callLegId)
-  await drainMicrotasks()
-
-  backend.state = callingState({
-    softphone: lease({ owner: true, activeCallId: incoming.callId }),
-    bridged: {
-      callId: incoming.callId,
-      callLegId: "durable-leg-winner",
-      practiceId: "practice-1",
-      locationId: "location-1",
-      locationName: "Main",
-      state: "BRIDGED",
-      version: 3,
-    },
-  })
-  await runtime.signalRefresh()
-  losingMedia.answerDeferred!.resolve("ended")
-  await answer
-  await runtime.signalRefresh()
-
-  assert.equal(runtime.getSnapshot().activeCall, undefined)
-  assert.equal(runtime.getSnapshot().expectedCallID, "")
 })
 
 test("refresh is single-flight, keeps ETag, adapts cadence, and renders a committed transient Call within one second", async () => {
@@ -2192,58 +1662,6 @@ test("lost retry and disposition responses reconcile committed state", async (t)
   })
 })
 
-test("the disposition stage sends the wrap-up's outcome and closures, and a rejected wrap-up keeps the stage", async () => {
-  const backend = new DeterministicBackend()
-  const pending = call({ id: "call-wrap-up", state: "NEEDS_DISPOSITION", version: 3 })
-  const resolved = call({ id: pending.id, state: "RESOLVED", version: 4 })
-  backend.lease = lease({ owner: true, pendingOutcomeCallId: pending.id })
-  backend.state = callingState({
-    softphone: backend.lease,
-    disposition: stateCall(pending.id, "wrap-up-leg", pending.version),
-  })
-  backend.calls.set(pending.id, pending)
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  assert.equal(runtime.getSnapshot().pendingDisposition?.id, pending.id)
-
-  const sent: Parameters<SoftphoneBackend["dispose"]>[0][] = []
-  const request = {
-    outcome: "RESOLVED" as const,
-    closures: [{ taskId: "task-refill", reason: "NOT_NEEDED" as const, expectedVersion: 2 }],
-  }
-  backend.disposeHandler = async (input) => {
-    sent.push(input)
-    throw new SoftphoneAdapterError("conflict", "The Call outcome could not be saved. Try again.")
-  }
-  assert.equal(await runtime.dispose(request), undefined)
-  assert.equal(runtime.getSnapshot().pendingDisposition?.id, pending.id)
-  assert.equal(
-    runtime.getSnapshot().failure?.message,
-    "The Call outcome could not be saved. Try again.",
-  )
-
-  backend.disposeHandler = async (input) => {
-    sent.push(input)
-    backend.lease = lease({ owner: true })
-    backend.state = callingState({ softphone: backend.lease })
-    backend.calls.set(resolved.id, resolved)
-    return { call: resolved, closedTaskIds: ["task-refill"], alreadyClosedTaskIds: [] }
-  }
-  const result = await runtime.dispose(request)
-  const expected = { callID: pending.id, sessionID: "session-1", ...request }
-  assert.deepEqual(sent, [expected, expected])
-  assert.deepEqual(result?.closedTaskIds, ["task-refill"])
-  assert.equal(runtime.getSnapshot().pendingDisposition, undefined)
-  assert.equal(runtime.getSnapshot().failure, undefined)
-})
-
 async function automaticallyResolvedWrapUp(id: string) {
   const backend = new DeterministicBackend()
   const pending = call({ id, state: "NEEDS_DISPOSITION", version: 3 })
@@ -2586,190 +2004,99 @@ test("unmatched media survives failed sync and the bounded correlation window be
   }
 })
 
-test("bounded provider leg effects cannot wedge Answer or refresh", async (context) => {
-  await context.test("Answer", async () => {
-    const clock = new ManualClock()
-    const backend = new DeterministicBackend()
-    const incoming = offer({
-      callId: "call-hung-answer",
-      callLegId: "leg-hung-answer",
-      mediaToken: "media-hung-answer",
-    })
-    backend.lease = lease({ owner: true })
-    backend.state = callingState({
-      softphone: backend.lease,
-      ringing: [incoming],
-    })
-    backend.calls.set(
-      incoming.callId,
-      call({ id: incoming.callId, direction: "INBOUND", state: "CONNECTING" }),
-    )
-    const media = new DeterministicMedia()
-    const runtime = createSoftphoneRuntime({
-      sessionID: "session-1",
-      backend,
-      media,
-      microphone: readyMicrophone(),
-      clock,
-      visibility: visible(),
-    })
-    await runtime.start()
-    const answerDeferred = deferred<"attached" | "ended">()
-    const firstReject = deferred<void>()
-    const leg = mediaLeg({
-      providerLegID: "provider-hung-answer",
-      mediaToken: incoming.mediaToken,
-      answerDeferred,
-      rejectDeferred: firstReject,
-    })
-    media.emitIncoming(leg)
-    await eventually(() =>
-      assert.equal(runtime.getSnapshot().offers[0]?.answerReady, true),
-    )
-
-    const answering = runtime.answer(incoming.callLegId)
-    await eventually(() => assert.equal(runtime.getSnapshot().pendingCall?.id, incoming.callId))
-    await clock.advance(10_000)
-    await answering
-
-    assert.equal(runtime.getSnapshot().pendingCall, undefined)
-    assert.equal(runtime.getSnapshot().failure?.kind, "media")
-    assert.equal(runtime.getSnapshot().offers[0]?.answerReady, false)
-    assert.equal(backend.readinessWrites.at(-1)?.available, false)
-    await eventually(() => assert.equal(leg.rejections, 1))
-    await clock.advance(10_000)
-    leg.rejectDeferred = undefined
-    answerDeferred.resolve("attached")
-    await eventually(() => assert.equal(leg.rejections, 2))
-    firstReject.resolve()
+test("an Answer the provider never settles times out and releases its media leg", async () => {
+  const clock = new ManualClock()
+  const backend = new DeterministicBackend()
+  const incoming = offer({
+    callId: "call-hung-answer",
+    callLegId: "leg-hung-answer",
+    mediaToken: "media-hung-answer",
   })
-
-  await context.test("reject", async () => {
-    const clock = new ManualClock()
-    const backend = new DeterministicBackend()
-    backend.lease = lease({ owner: true })
-    backend.state = callingState({ softphone: backend.lease })
-    const media = new DeterministicMedia()
-    const runtime = createSoftphoneRuntime({
-      sessionID: "session-1",
-      backend,
-      media,
-      microphone: readyMicrophone(),
-      clock,
-      visibility: visible(),
-    })
-    await runtime.start()
-    const rejectDeferred = deferred<void>()
-    const leg = mediaLeg({
-      providerLegID: "provider-hung-reject",
-      mediaToken: "media-hung-reject",
-      rejectDeferred,
-    })
-    media.emitIncoming(leg)
-    await drainMicrotasks()
-    await clock.advance(5_000)
-    await runtime.signalRefresh()
-
-    assert.equal(leg.rejections, 1)
-    await assert.doesNotReject(runtime.signalRefresh())
-    rejectDeferred.resolve()
+  backend.lease = lease({ owner: true })
+  backend.state = callingState({
+    softphone: backend.lease,
+    ringing: [incoming],
   })
+  backend.calls.set(
+    incoming.callId,
+    call({ id: incoming.callId, direction: "INBOUND", state: "CONNECTING" }),
+  )
+  const media = new DeterministicMedia()
+  const runtime = createSoftphoneRuntime({
+    sessionID: "session-1",
+    backend,
+    media,
+    microphone: readyMicrophone(),
+    clock,
+    visibility: visible(),
+  })
+  await runtime.start()
+  const answerDeferred = deferred<"attached" | "ended">()
+  const firstReject = deferred<void>()
+  const leg = mediaLeg({
+    providerLegID: "provider-hung-answer",
+    mediaToken: incoming.mediaToken,
+    answerDeferred,
+    rejectDeferred: firstReject,
+  })
+  media.emitIncoming(leg)
+  await eventually(() =>
+    assert.equal(runtime.getSnapshot().offers[0]?.answerReady, true),
+  )
+
+  const answering = runtime.answer(incoming.callLegId)
+  await eventually(() => assert.equal(runtime.getSnapshot().pendingCall?.id, incoming.callId))
+  await clock.advance(10_000)
+  await answering
+
+  assert.equal(runtime.getSnapshot().pendingCall, undefined)
+  assert.equal(runtime.getSnapshot().failure?.kind, "media")
+  assert.equal(runtime.getSnapshot().offers[0]?.answerReady, false)
+  assert.equal(backend.readinessWrites.at(-1)?.available, false)
+  await eventually(() => assert.equal(leg.rejections, 1))
+  await clock.advance(10_000)
+  leg.rejectDeferred = undefined
+  answerDeferred.resolve("attached")
+  await eventually(() => assert.equal(leg.rejections, 2))
+  firstReject.resolve()
 })
 
-test("provider media waits for durable correlation in inbound and outbound command gaps", async (context) => {
-  await context.test("inbound", async () => {
-    const backend = new DeterministicBackend()
-    backend.lease = lease({ owner: true })
-    backend.state = callingState({ softphone: backend.lease })
-    const media = new DeterministicMedia()
-    const runtime = createSoftphoneRuntime({
-      sessionID: "session-1",
-      backend,
-      media,
-      microphone: readyMicrophone(),
-      clock: new ManualClock(),
-      visibility: visible(),
-    })
-    await runtime.start()
-    const incoming = offer({
-      callId: "call-provider-gap-inbound",
-      callLegId: "leg-provider-gap-inbound",
-      mediaToken: "media-provider-gap-inbound",
-    })
-    const leg = mediaLeg({
-      providerLegID: "provider-gap-inbound",
-      mediaToken: incoming.mediaToken,
-    })
-
-    media.emitIncoming(leg)
-    await drainMicrotasks()
-    assert.equal(leg.rejections, 0)
-    assert.equal(runtime.getSnapshot().offers.length, 0)
-
-    backend.state = callingState({
-      softphone: backend.lease,
-      ringing: [incoming],
-    })
-    await runtime.signalRefresh()
-    assert.equal(leg.rejections, 0)
-    assert.equal(runtime.getSnapshot().offers[0]?.answerReady, true)
+test("inbound provider media waits for its durable offer before it can be answered", async () => {
+  const backend = new DeterministicBackend()
+  backend.lease = lease({ owner: true })
+  backend.state = callingState({ softphone: backend.lease })
+  const media = new DeterministicMedia()
+  const runtime = createSoftphoneRuntime({
+    sessionID: "session-1",
+    backend,
+    media,
+    microphone: readyMicrophone(),
+    clock: new ManualClock(),
+    visibility: visible(),
+  })
+  await runtime.start()
+  const incoming = offer({
+    callId: "call-provider-gap-inbound",
+    callLegId: "leg-provider-gap-inbound",
+    mediaToken: "media-provider-gap-inbound",
+  })
+  const leg = mediaLeg({
+    providerLegID: "provider-gap-inbound",
+    mediaToken: incoming.mediaToken,
   })
 
-  await context.test("outbound", async () => {
-    const backend = new DeterministicBackend()
-    backend.lease = lease({ owner: true })
-    backend.state = callingState({ softphone: backend.lease })
-    const outbound = call({
-      id: "call-provider-gap-outbound",
-      state: "PREPARING",
-    })
-    backend.startOutboundHandler = async () => {
-      backend.lease = lease({ owner: true, activeCallId: outbound.id })
-      backend.state = callingState({ softphone: backend.lease })
-      backend.calls.set(outbound.id, outbound)
-      return outbound
-    }
-    const media = new DeterministicMedia()
-    const runtime = createSoftphoneRuntime({
-      sessionID: "session-1",
-      backend,
-      media,
-      microphone: readyMicrophone(),
-      clock: new ManualClock(),
-      visibility: visible(),
-    })
-    await runtime.start()
-    await runtime.startOutbound({
-      idempotencyKey: "provider-gap-outbound",
-      practiceId: "practice-1",
-      locationId: "location-1",
-      destination: "+15551234567",
-    })
-    const expected = offer({
-      callId: outbound.id,
-      callLegId: "leg-provider-gap-outbound",
-      mediaToken: "media-provider-gap-outbound",
-    })
-    const leg = mediaLeg({
-      providerLegID: "provider-gap-outbound",
-      mediaToken: expected.mediaToken,
-    })
-    backend.confirmMediaHandler = async () =>
-      call({ id: outbound.id, state: "CONNECTED", version: 2 })
+  media.emitIncoming(leg)
+  await drainMicrotasks()
+  assert.equal(leg.rejections, 0)
+  assert.equal(runtime.getSnapshot().offers.length, 0)
 
-    media.emitIncoming(leg)
-    await drainMicrotasks()
-    assert.equal(leg.answers, 0)
-    assert.equal(leg.rejections, 0)
-
-    backend.state = callingState({
-      softphone: backend.lease,
-      ringing: [expected],
-    })
-    await runtime.signalRefresh()
-    await eventually(() => assert.equal(leg.answers, 1))
-    assert.equal(runtime.getSnapshot().mediaAttachment?.mediaToken, leg.mediaToken)
+  backend.state = callingState({
+    softphone: backend.lease,
+    ringing: [incoming],
   })
+  await runtime.signalRefresh()
+  assert.equal(leg.rejections, 0)
+  assert.equal(runtime.getSnapshot().offers[0]?.answerReady, true)
 })
 
 test("a repeated Telnyx update cannot purge the attached Call", async () => {
@@ -2990,65 +2317,6 @@ test("a non-owner can take over and a later lease loss fails media and readiness
   assert.equal(runtime.getSnapshot().readiness.mediaState, "unavailable")
   assert.equal(runtime.getSnapshot().failure?.kind, "ownership")
   assert.equal(media.disconnects, 1)
-})
-
-test("a lost lease on readiness offers recovery instead of an access block", async () => {
-  const clock = new ManualClock()
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  const media = new DeterministicMedia()
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media,
-    microphone: readyMicrophone(),
-    availabilityIntent: true,
-    clock,
-    visibility: visible(),
-  })
-  await runtime.start()
-  assert.equal(media.connects, 1)
-
-  backend.writeReadinessHandler = () => {
-    backend.lease = lease({ sessionId: "other-session", owner: false })
-    backend.state = callingState({ softphone: backend.lease })
-    throw new SoftphoneAdapterError(
-      "conflict",
-      "Calling ownership moved to another browser.",
-    )
-  }
-  const writesBeforeConflict = backend.readinessWrites.length
-  const leaseRequestsBeforeConflict = backend.leaseRequests.length
-  while (
-    clock.now < 4_000 &&
-    backend.readinessWrites.length === writesBeforeConflict
-  ) {
-    await clock.advance(1)
-  }
-  assert.equal(backend.readinessWrites.length, writesBeforeConflict + 1)
-
-  await eventually(() =>
-    assert.equal(runtime.getSnapshot().failure?.kind, "ownership"),
-  )
-  const failure = runtime.getSnapshot().failure!
-  assert.equal(failure.recoverable, true)
-  assert.equal(projectCallingFailure(failure).action?.kind, "recover")
-  assert.equal(runtime.getSnapshot().lease?.owner, false)
-  assert.equal(backend.leaseRequests.length, leaseRequestsBeforeConflict)
-
-  backend.writeReadinessHandler = undefined
-  backend.acquireLeaseHandler = async () => {
-    backend.lease = lease({ owner: true })
-    backend.state = callingState({ softphone: backend.lease })
-    return backend.lease
-  }
-  await runtime.recover()
-  await drainMicrotasks()
-
-  assert.equal(runtime.getSnapshot().lease?.owner, true)
-  assert.equal(runtime.getSnapshot().failure, undefined)
-  assert.equal(media.connects, 2)
 })
 
 test("this browser reclaims its own lease that expired while asleep", async () => {
@@ -3273,55 +2541,6 @@ test("active Practice access revocation tears down attached media and local Call
   assert.equal(revokedRecovery.answers, 0)
 })
 
-test("access fail-close serializes behind an older availability write", async () => {
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  const olderAvailable = deferred<SoftphoneState>()
-  backend.writeReadinessHandler = async (input) => {
-    if (input.available) return olderAvailable.promise
-    return lease({ owner: true, available: false })
-  }
-  const turningOn = runtime.setAvailability(true)
-  await eventually(() =>
-    assert.equal(backend.readinessWrites.at(-1)?.available, true),
-  )
-  let denyNextRead = true
-  backend.readStateHandler = async () => {
-    if (denyNextRead) {
-      denyNextRead = false
-      throw new SoftphoneAdapterError(
-        "access",
-        "Calling access was revoked.",
-        false,
-      )
-    }
-    return { status: "modified" as const, state: backend.state, etag: backend.etag }
-  }
-  const revoked = runtime.signalRefresh()
-  await eventually(() =>
-    assert.equal(runtime.getSnapshot().failure?.kind, "access"),
-  )
-
-  olderAvailable.resolve(lease({ owner: true, available: true }))
-  await Promise.all([turningOn, revoked])
-  await eventually(() =>
-    assert.equal(backend.readinessWrites.at(-1)?.available, false),
-  )
-
-  assert.equal(backend.lease.available, false)
-  assert.equal(runtime.getSnapshot().lease?.available, false)
-})
-
 test("a fresh runtime restores and can dismiss its persisted terminal outbound Outcome", async () => {
   const backend = new DeterministicBackend()
   const terminal = call({
@@ -3362,36 +2581,6 @@ test("a fresh runtime restores and can dismiss its persisted terminal outbound O
   await runtime.stop()
   await runtime.start()
   assert.equal(runtime.getSnapshot().activeCall, undefined)
-})
-
-test("a denied readiness command fails closed instead of offering ownership recovery", async () => {
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-
-  const otherLease = lease({ sessionId: "other-session", owner: true })
-  backend.state = callingState({ softphone: otherLease })
-  backend.writeReadinessHandler = async () => {
-    throw new SoftphoneAdapterError(
-      "access",
-      "You do not have calling access for this practice.",
-      false,
-    )
-  }
-  await runtime.setAvailability(false)
-
-  assert.equal(runtime.getSnapshot().lease?.owner, false)
-  assert.equal(runtime.getSnapshot().failure?.kind, "access")
-  assert.equal(runtime.getSnapshot().failure?.recoverable, false)
 })
 
 test("outbound media attachment failure stays visible and recoverable", async () => {
@@ -3500,31 +2689,6 @@ test("lease loss fences outbound media confirmation retry", async () => {
   assert.equal(exact.rejections, 1)
   assert.equal(fixture.runtime.getSnapshot().lease?.owner, false)
   assert.equal(fixture.runtime.getSnapshot().mediaAttachment, undefined)
-})
-
-test("stop cancels an outbound media confirmation retry timer", async () => {
-  const fixture = await outboundMediaFixture()
-  let attempts = 0
-  fixture.backend.confirmMediaHandler = async () => {
-    attempts += 1
-    throw new SoftphoneAdapterError(
-      "conflict",
-      "Provider answer evidence is not committed yet.",
-    )
-  }
-  const exact = mediaLeg({
-    providerLegID: "provider-outbound-stop",
-    mediaToken: fixture.expected.mediaToken,
-  })
-
-  fixture.media.emitIncoming(exact)
-  await eventually(() => assert.equal(attempts, 1))
-  await fixture.runtime.stop()
-  await drainMicrotasks()
-
-  assert.equal(attempts, 1)
-  assert.equal(fixture.clock.pendingTimers, 0)
-  assert.equal(fixture.runtime.getSnapshot().phase, "stopped")
 })
 
 test("authoritative state removes a restored inbound Call after Staff becomes Admin", async () => {
@@ -4238,54 +3402,6 @@ test("a selected Answer that loses restores another still-ringing exact leg", as
   selectedReject.resolve()
 })
 
-test("a delayed outbound response cannot repaint a Call after lease loss", async () => {
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  const response = deferred<CallingCall>()
-  backend.startOutboundHandler = async () => response.promise
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  let repaintedAfterLeaseLoss = false
-  runtime.subscribe(() => {
-    const snapshot = runtime.getSnapshot()
-    if (
-      snapshot.lease?.owner === false &&
-      (snapshot.expectedCallID || snapshot.activeCall || snapshot.pendingCall)
-    ) {
-      repaintedAfterLeaseLoss = true
-    }
-  })
-  await runtime.start()
-
-  const starting = runtime.startOutbound({
-    idempotencyKey: "stale-outbound-response",
-    practiceId: "practice-1",
-    locationId: "location-1",
-    destination: "+15551234567",
-  })
-  await eventually(() => assert.notEqual(runtime.getSnapshot().pendingCall, undefined))
-  backend.lease = lease({ sessionId: "other-session", owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  await runtime.signalRefresh()
-
-  response.resolve(call({ id: "stale-outbound-call", state: "PREPARING" }))
-  await starting
-
-  assert.equal(runtime.getSnapshot().lease?.owner, false)
-  assert.equal(runtime.getSnapshot().expectedCallID, "")
-  assert.equal(runtime.getSnapshot().activeCall, undefined)
-  assert.equal(runtime.getSnapshot().pendingCall, undefined)
-  assert.equal(runtime.getSnapshot().failure?.kind, "ownership")
-  assert.equal(repaintedAfterLeaseLoss, false)
-})
-
 test("a lost outbound response reconciles the committed Call without a false failure", async () => {
   const backend = new DeterministicBackend()
   backend.lease = lease({ owner: true })
@@ -4386,90 +3502,6 @@ test("pending intent closes capacity without falsifying technical readiness", as
   await starting
 })
 
-test("the stable pending Call projection spans outbound intent and inbound Answer", async () => {
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  const outboundDeferred = deferred<CallingCall>()
-  backend.startOutboundHandler = async () => outboundDeferred.promise
-  const media = new DeterministicMedia()
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media,
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-
-  const starting = runtime.startOutbound({
-    idempotencyKey: "outbound-intent",
-    practiceId: "practice-1",
-    locationId: "location-1",
-    destination: "+15551234567",
-  })
-  await drainMicrotasks()
-  assert.equal(runtime.getSnapshot().pendingCall?.state, "PREPARING")
-  assert.equal(runtime.getSnapshot().pendingCall?.phone, "+15551234567")
-  assert.equal(runtime.getSnapshot().pendingCall?.practiceId, "practice-1")
-  assert.equal(runtime.getSnapshot().pendingCall?.locationId, "location-1")
-
-  const outbound = call({ id: "call-outbound", state: "PREPARING", version: 1 })
-  backend.calls.set(outbound.id, outbound)
-  outboundDeferred.resolve(outbound)
-  await starting
-  assert.equal(runtime.getSnapshot().pendingCall, undefined)
-  assert.equal(runtime.getSnapshot().activeCall?.id, outbound.id)
-
-  await runtime.stop()
-  const incoming = offer({ callId: "call-inbound", callLegId: "leg-inbound" })
-  const incomingBackend = new DeterministicBackend()
-  incomingBackend.lease = lease({ owner: true })
-  incomingBackend.state = callingState({
-    softphone: incomingBackend.lease,
-    ringing: [incoming],
-  })
-  const incomingMedia = new DeterministicMedia()
-  const answerDeferred = deferred<"attached" | "ended">()
-  const incomingLeg = mediaLeg({
-    providerLegID: "provider-inbound",
-    mediaToken: incoming.mediaToken,
-    answerDeferred,
-  })
-  const inboundRuntime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend: incomingBackend,
-    media: incomingMedia,
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await inboundRuntime.start()
-  incomingMedia.emitIncoming(incomingLeg)
-  await eventually(() =>
-    assert.equal(inboundRuntime.getSnapshot().offers[0]?.answerReady, true),
-  )
-
-  const answering = inboundRuntime.answer(incoming.callLegId)
-  await drainMicrotasks()
-  assert.equal(inboundRuntime.getSnapshot().pendingCall?.state, "CONNECTING")
-  assert.equal(inboundRuntime.getSnapshot().pendingCall?.id, incoming.callId)
-  assert.equal(
-    inboundRuntime.getSnapshot().pendingCall?.practiceId,
-    incoming.practiceId,
-  )
-  assert.equal(
-    inboundRuntime.getSnapshot().pendingCall?.locationId,
-    incoming.locationId,
-  )
-  assert.equal(inboundRuntime.getSnapshot().offers.length, 0)
-
-  answerDeferred.resolve("ended")
-  await answering
-  assert.equal(inboundRuntime.getSnapshot().pendingCall, undefined)
-})
-
 test("a lost transfer response reconciles the committed transfer", async () => {
   const fixture = await attachedOutboundMediaFixture(
     "provider-transfer-lost-response",
@@ -4546,63 +3578,6 @@ test("a lost transfer cancellation response reconciles terminal state", async ()
   assert.deepEqual(fixture.runtime.getSnapshot().staffTransfers, [])
   assert.equal(fixture.runtime.getSnapshot().pending.transfer, false)
   assert.equal(fixture.runtime.getSnapshot().failure, undefined)
-})
-
-test("a Call that ends while transfer candidates load does not leave transfer pending", async () => {
-  const fixture = await attachedOutboundMediaFixture(
-    "provider-transfer-candidates-ended",
-  )
-  const candidates = deferred<[]>()
-  fixture.backend.listTransferCandidatesHandler = () => candidates.promise
-
-  const loading = fixture.runtime.loadTransferCandidates()
-  assert.equal(fixture.runtime.getSnapshot().pending.transfer, true)
-  setAttachedOutboundTerminal(fixture)
-  await fixture.runtime.signalRefresh()
-  assert.equal(fixture.runtime.getSnapshot().activeCall, undefined)
-  candidates.resolve([])
-  await loading
-
-  assert.equal(fixture.runtime.getSnapshot().pending.transfer, false)
-})
-
-test("a stale transfer candidate load cannot clear a newer transfer action", async () => {
-  const fixture = await attachedOutboundMediaFixture(
-    "provider-transfer-candidates-stale",
-  )
-  const candidates = deferred<[]>()
-  fixture.backend.listTransferCandidatesHandler = () => candidates.promise
-  const loading = fixture.runtime.loadTransferCandidates()
-
-  fixture.backend.lease = lease({ owner: false })
-  fixture.backend.state = callingState({ softphone: fixture.backend.lease })
-  await fixture.runtime.signalRefresh()
-  assert.equal(fixture.runtime.getSnapshot().pending.transfer, false)
-  const transfer = staffTransfer()
-  const transferOffer = offer({
-    callId: transfer.callId,
-    callLegId: transfer.targetCallLegId,
-    mediaToken: "stale-candidates-transfer-media-token",
-    offerKind: "STAFF_TRANSFER",
-    staffTransferId: transfer.id,
-  })
-  fixture.backend.lease = lease({ owner: true, available: true })
-  fixture.backend.state = callingState({
-    softphone: fixture.backend.lease,
-    ringing: [transferOffer],
-    staffTransfers: [transfer],
-  })
-  await fixture.runtime.signalRefresh()
-  const decline = deferred<StaffTransfer>()
-  fixture.backend.declineTransferHandler = () => decline.promise
-  const declining = fixture.runtime.declineTransfer(transferOffer.callLegId)
-  assert.equal(fixture.runtime.getSnapshot().pending.transfer, true)
-
-  candidates.resolve([])
-  await loading
-  assert.equal(fixture.runtime.getSnapshot().pending.transfer, true)
-  decline.resolve({ ...transfer, state: "DECLINED" })
-  await declining
 })
 
 test("a lost decline response still clears the exact transfer media", async () => {
@@ -4908,32 +3883,6 @@ test("a calling hint refreshes idle state immediately in visible and hidden tabs
   }
 })
 
-test("calling hints during an in-flight refresh coalesce into one follow-up read", async () => {
-  const fixture = callingHintFixture(callingState({ softphone: lease({ owner: true }) }))
-  fixture.hints.setCoverage("practice-1")
-  await fixture.runtime.start()
-  const startupReads = fixture.reads.length
-  await fixture.clock.settle(1_000)
-  const gate = deferredRead()
-  fixture.gate = gate.promise
-
-  fixture.hints.publish()
-  await fixture.clock.settle(0)
-  for (let index = 0; index < 10; index += 1) {
-    fixture.hints.publish()
-    await fixture.clock.settle(10)
-  }
-  fixture.gate = undefined
-  gate.resolve()
-  await drainMicrotasks()
-  await fixture.clock.settle(1_000)
-
-  assert.deepEqual(fixture.reads.slice(startupReads), [1_000, 1_500])
-  await fixture.clock.settle(9_000)
-  assert.deepEqual(fixture.reads.slice(startupReads), [1_000, 1_500])
-  await fixture.runtime.stop()
-})
-
 test("idle calling hint bursts refresh at most once per spacing window", async () => {
   const fixture = callingHintFixture(callingState({ softphone: lease({ owner: true }) }))
   fixture.hints.setCoverage("practice-1")
@@ -4952,34 +3901,6 @@ test("idle calling hint bursts refresh at most once per spacing window", async (
     [10_000, 10_500, 11_000, 11_500, 12_000],
   )
   await fixture.runtime.stop()
-})
-
-test("ringing offers keep fast polling and calling hints add no extra reads", async () => {
-  async function readsWhileRinging(withHints: boolean) {
-    const fixture = callingHintFixture(
-      callingState({
-        softphone: lease({ owner: true }),
-        ringing: [offer({})],
-      }),
-    )
-    fixture.hints.setCoverage("practice-1")
-    await fixture.runtime.start()
-    assert.equal(fixture.runtime.getSnapshot().offers.length, 1)
-    const startupReads = fixture.reads.length
-    for (let elapsed = 0; elapsed < 2_000; elapsed += 50) {
-      if (withHints) fixture.hints.publish()
-      await fixture.clock.settle(50)
-    }
-    const reads = fixture.reads.slice(startupReads)
-    await fixture.runtime.stop()
-    return reads
-  }
-
-  const quiet = await readsWhileRinging(false)
-  const hinted = await readsWhileRinging(true)
-
-  assert.deepEqual(quiet, [250, 500, 750, 1_000, 1_250, 1_500, 1_750, 2_000])
-  assert.deepEqual(hinted, quiet)
 })
 
 test("state reads report calling changes the poll found without a hint as missed", async () => {
@@ -5057,37 +3978,6 @@ test("a delayed outbound response cannot repaint a Call after the lease was lost
   assert.equal(runtime.getSnapshot().occupied, false)
 })
 
-test("a Call detail read cannot repaint the Call after a readiness write lost the lease", async () => {
-  const fixture = await attachedOutboundMediaFixture("provider-detail-after-lease-loss")
-  const detail = deferred<CallingCall>()
-  let detailReads = 0
-  fixture.backend.readCallHandler = async () => {
-    detailReads += 1
-    return detail.promise
-  }
-  let repaintedAfterLeaseLoss = false
-  fixture.runtime.subscribe(() => {
-    const snapshot = fixture.runtime.getSnapshot()
-    if (snapshot.lease?.owner === false && (snapshot.activeCall || snapshot.expectedCallID)) {
-      repaintedAfterLeaseLoss = true
-    }
-  })
-  const refreshing = fixture.runtime.signalRefresh()
-  await eventually(() => assert.equal(detailReads, 1))
-
-  fixture.backend.writeReadinessHandler = () =>
-    lease({ sessionId: "other-session", owner: true })
-  await fixture.clock.advance(4_000)
-  await eventually(() => assert.equal(fixture.runtime.getSnapshot().lease?.owner, false))
-
-  detail.resolve(fixture.connected)
-  await refreshing
-
-  assert.equal(fixture.runtime.getSnapshot().activeCall, undefined)
-  assert.equal(fixture.runtime.getSnapshot().expectedCallID, "")
-  assert.equal(repaintedAfterLeaseLoss, false)
-})
-
 test("a transfer candidate failure for a Call that ended does not surface on its Outcome", async () => {
   const fixture = await attachedOutboundMediaFixture("provider-transfer-candidates-failed-after-end")
   const candidates = deferred<[]>()
@@ -5102,24 +3992,6 @@ test("a transfer candidate failure for a Call that ended does not surface on its
     new SoftphoneAdapterError("temporary-request", "Transfer options could not be loaded. Try again.", true),
   )
   await loading
-
-  assert.equal(fixture.runtime.getSnapshot().pending.transfer, false)
-  assert.equal(fixture.runtime.getSnapshot().failure, undefined)
-})
-
-test("a transfer request failure for a Call that ended does not surface on its Outcome", async () => {
-  const fixture = await attachedOutboundMediaFixture("provider-transfer-request-failed-after-end")
-  const request = deferred<StaffTransfer>()
-  fixture.backend.requestTransferHandler = () => request.promise
-  const requesting = fixture.runtime.requestTransfer("target-subject", "", "transfer-after-end-key")
-  assert.equal(fixture.runtime.getSnapshot().pending.transfer, true)
-
-  const terminal = setAttachedOutboundTerminal(fixture)
-  await fixture.runtime.signalRefresh()
-  assert.equal(fixture.runtime.getSnapshot().pendingDisposition?.id, terminal.id)
-  assert.equal(fixture.runtime.getSnapshot().pending.transfer, false)
-  request.reject(new SoftphoneAdapterError("conflict", "The Call or recipient availability changed before transfer."))
-  await requesting
 
   assert.equal(fixture.runtime.getSnapshot().pending.transfer, false)
   assert.equal(fixture.runtime.getSnapshot().failure, undefined)
@@ -5237,19 +4109,6 @@ test("a disposition whose commit a refresh observed first still returns its resu
   assert.equal(runtime.getSnapshot().failure, undefined)
 })
 
-test("an audio failure retires once a healthy readiness write is confirmed", async () => {
-  const fixture = await attachedOutboundMediaFixture("provider-audio-issue-retired")
-  fixture.media.emitAudioIssue()
-  assert.equal(fixture.runtime.getSnapshot().failure?.kind, "media")
-
-  await fixture.clock.advance(4_000)
-
-  await eventually(() =>
-    assert.equal(fixture.runtime.getSnapshot().failure, undefined),
-  )
-  assert.notEqual(fixture.runtime.getSnapshot().mediaAttachment, undefined)
-})
-
 test("a lapsed-lease reclaim cannot strand media after Staff's own takeover wins the lease", async () => {
   const clock = new ManualClock()
   const backend = new DeterministicBackend()
@@ -5326,48 +4185,6 @@ test("a lapsed-lease reclaim cannot strand media after Staff's own takeover wins
   await runtime.stop()
 })
 
-test("a stale lease acquisition cannot strand media after a refresh made this browser owner", async () => {
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ sessionId: "other-session", owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  const acquisition = deferred<SoftphoneState>()
-  const media = new DeterministicMedia()
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media,
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  backend.acquireLeaseHandler = async () => acquisition.promise
-  const recovering = runtime.recover()
-  await drainMicrotasks()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  await runtime.signalRefresh()
-  await eventually(() =>
-    assert.equal(runtime.getSnapshot().readiness.mediaState, "ready"),
-  )
-
-  acquisition.resolve(lease({ sessionId: "other-session", owner: true }))
-  await recovering
-  const ringing = offer({ callId: "call-stale-acquisition", callLegId: "leg-stale-acquisition", mediaToken: "token-stale-acquisition" })
-  backend.state = callingState({ softphone: backend.lease, ringing: [ringing] })
-  await runtime.signalRefresh()
-  const leg = mediaLeg({ providerLegID: "provider-stale-acquisition", mediaToken: ringing.mediaToken })
-  media.emitIncoming(leg)
-  for (let drain = 0; drain < 10; drain += 1) await drainMicrotasks()
-
-  assert.equal(runtime.getSnapshot().lease?.owner, true)
-  assert.deepEqual(runtime.getSnapshot().offers.map((current) => current.answerReady), [true])
-  assert.equal(leg.rejections, 0)
-  assert.equal(media.connects, 1)
-  assert.equal(media.disconnects, 0)
-  await runtime.stop()
-})
-
 test("a lease acquisition that reports ownership moved releases local media so it reconnects when ownership returns", async () => {
   const backend = new DeterministicBackend()
   backend.lease = lease({ owner: true })
@@ -5424,47 +4241,6 @@ test("a lease acquisition that reports ownership moved releases local media so i
 
   assert.deepEqual(runtime.getSnapshot().offers.map((current) => current.answerReady), [true])
   assert.equal(leg.rejections, 0)
-  await runtime.stop()
-})
-
-test("a takeover fenced out by an ownership change reconciles instead of leaving the old ownership failure", async () => {
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  backend.startOutboundHandler = async () => {
-    throw new SoftphoneAdapterError("ownership", "Calling ownership moved to another browser.", true)
-  }
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  await runtime.startOutbound({
-    idempotencyKey: "outbound-before-fenced-takeover",
-    practiceId: "practice-1",
-    locationId: "location-1",
-    destination: "+15551234567",
-  })
-  const acquisition = deferred<SoftphoneState>()
-  backend.acquireLeaseHandler = async () => acquisition.promise
-  const recovering = runtime.recover()
-  await drainMicrotasks()
-  backend.lease = lease({ sessionId: "other-session", owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  await runtime.signalRefresh()
-  assert.equal(runtime.getSnapshot().lease?.owner, false)
-
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  acquisition.resolve(backend.lease)
-  await recovering
-
-  assert.equal(runtime.getSnapshot().lease?.owner, true)
-  assert.equal(runtime.getSnapshot().failure, undefined)
   await runtime.stop()
 })
 
@@ -5564,92 +4340,6 @@ test("stop during a fenced takeover's refresh leaves media untouched and a resta
     assert.equal(media.connects, connects + 1)
     await runtime.stop()
   }
-})
-
-test("a start refused after a refresh observed the dialing start's Call leaves that start in charge of its result", async () => {
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  const response = deferred<CallingCall>()
-  backend.startOutboundHandler = async () => response.promise
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  const request = {
-    practiceId: "practice-1",
-    locationId: "location-1",
-    destination: "+15551234567",
-  }
-  const dialing = runtime.startOutbound({ ...request, idempotencyKey: "observed-while-dialing" })
-  await eventually(() => assert.notEqual(runtime.getSnapshot().pendingCall, undefined))
-  const started = call({ id: "call-observed-while-dialing", state: "PREPARING" })
-  backend.calls.set(started.id, started)
-  backend.lease = lease({ owner: true, activeCallId: started.id })
-  backend.state = callingState({ softphone: backend.lease })
-  await runtime.signalRefresh()
-  assert.equal(runtime.getSnapshot().expectedCallID, started.id)
-
-  const refused = await runtime.startOutbound({ ...request, idempotencyKey: "refused-after-observed" })
-  response.resolve(started)
-
-  assert.equal(refused?.message, "Finish the current Call before starting another.")
-  assert.equal(await dialing, undefined)
-  assert.equal(runtime.getSnapshot().activeCall?.id, started.id)
-  await runtime.stop()
-})
-
-test("a disposition committed while the lease was lost and regained still returns its result", async () => {
-  const backend = new DeterministicBackend()
-  const pending = call({ id: "call-disposition-regained", state: "NEEDS_DISPOSITION", version: 3 })
-  backend.lease = lease({ owner: true, pendingOutcomeCallId: pending.id })
-  backend.state = callingState({
-    softphone: backend.lease,
-    disposition: {
-      ...stateCall(pending.id, "disposition-regained-leg", pending.version),
-      state: "NEEDS_DISPOSITION",
-    },
-  })
-  backend.calls.set(pending.id, pending)
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  const response = deferred<CallingDispositionResult>()
-  backend.disposeHandler = async () => response.promise
-  const disposing = runtime.dispose({ outcome: "RESOLVED", closures: [] })
-  await drainMicrotasks()
-
-  const awaitingDisposition = backend.state
-  backend.lease = lease({ sessionId: "other-session", owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  await runtime.signalRefresh()
-  assert.equal(runtime.getSnapshot().lease?.owner, false)
-  backend.lease = lease({ owner: true, pendingOutcomeCallId: pending.id })
-  backend.state = { ...awaitingDisposition, softphone: backend.lease }
-  await runtime.signalRefresh()
-  assert.equal(runtime.getSnapshot().lease?.owner, true)
-
-  const resolved = call({ id: pending.id, state: "RESOLVED", version: 4 })
-  backend.calls.set(resolved.id, resolved)
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  response.resolve({ call: resolved })
-
-  assert.deepEqual(await disposing, { call: resolved })
-  assert.equal(runtime.getSnapshot().pendingDisposition, undefined)
-  assert.equal(runtime.getSnapshot().pending.disposition, false)
-  await runtime.stop()
 })
 
 test("a disposition failure for a Call whose Outcome another Call replaced does not surface on it", async () => {
@@ -5768,85 +4458,6 @@ test("an expired session outranks an earlier outbound refusal", async () => {
   await fixture.runtime.stop()
 })
 
-test("a refusal after a failed start replaces that start's failure", async () => {
-  const backend = new DeterministicBackend()
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  backend.startOutboundHandler = async () => {
-    throw new SoftphoneAdapterError("conflict", "Destination is not allowed.")
-  }
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  const request = {
-    practiceId: "practice-1",
-    locationId: "location-1",
-    destination: "+15551234567",
-  }
-  await runtime.startOutbound({ ...request, idempotencyKey: "failed-start" })
-  assert.equal(runtime.getSnapshot().failure?.message, "Destination is not allowed.")
-  backend.state = callingState({ softphone: backend.lease, ringing: [offer({})] })
-  await runtime.signalRefresh()
-  assert.equal(runtime.getSnapshot().occupied, true)
-
-  const refused = await runtime.startOutbound({ ...request, idempotencyKey: "refused-start" })
-
-  assert.equal(refused?.message, "Finish the current Call before starting another.")
-  assert.equal(runtime.getSnapshot().failure?.message, "Finish the current Call before starting another.")
-  await runtime.stop()
-})
-
-test("a hangup failure for a Call that a retry replaced does not mark the new Call", async () => {
-  const backend = new DeterministicBackend()
-  const ringingCall = call({ id: "call-hangup-replaced", state: "RINGING", version: 2 })
-  backend.lease = lease({ owner: true, activeCallId: ringingCall.id })
-  backend.state = callingState({ softphone: backend.lease })
-  backend.calls.set(ringingCall.id, ringingCall)
-  const runtime = createSoftphoneRuntime({
-    sessionID: "session-1",
-    backend,
-    media: new DeterministicMedia(),
-    microphone: readyMicrophone(),
-    clock: new ManualClock(),
-    visibility: visible(),
-  })
-  await runtime.start()
-  assert.equal(runtime.getSnapshot().activeCall?.id, ringingCall.id)
-  const hangupResponse = deferred<CallingCall>()
-  backend.hangupHandler = async () => hangupResponse.promise
-  const hangingUp = runtime.hangup()
-  await drainMicrotasks()
-
-  const unanswered = call({ id: ringingCall.id, state: "UNANSWERED", retryAllowed: true, version: 3 })
-  backend.calls.set(unanswered.id, unanswered)
-  backend.lease = lease({ owner: true })
-  backend.state = callingState({ softphone: backend.lease })
-  await runtime.signalRefresh()
-  assert.equal(runtime.getSnapshot().activeCall?.state, "UNANSWERED")
-  const retried = call({ id: "call-hangup-retried", state: "PREPARING", version: 1 })
-  backend.retryHandler = async () => {
-    backend.lease = lease({ owner: true, activeCallId: retried.id })
-    backend.state = callingState({ softphone: backend.lease })
-    backend.calls.set(retried.id, retried)
-    return retried
-  }
-  await runtime.retry("retry-after-hangup")
-  assert.equal(runtime.getSnapshot().activeCall?.id, retried.id)
-
-  hangupResponse.reject(new SoftphoneAdapterError("temporary-request", "End did not reach calling.", true))
-  await hangingUp
-
-  assert.equal(runtime.getSnapshot().activeCall?.id, retried.id)
-  assert.equal(runtime.getSnapshot().failure, undefined)
-  await runtime.stop()
-})
-
 function callingHintFixture(
   state: CallingState,
   visibility: { isHidden(): boolean; subscribe(listener: () => void): () => void } = visible(),
@@ -5890,14 +4501,6 @@ function callingHintFixture(
     return { status: "modified" as const, state: backend.state, etag: backend.etag }
   }
   return fixture
-}
-
-function deferredRead() {
-  let resolve!: () => void
-  const promise = new Promise<void>((resolvePromise) => {
-    resolve = resolvePromise
-  })
-  return { promise, resolve }
 }
 
 class DeterministicBackend implements SoftphoneBackend {

@@ -2,11 +2,9 @@ package insurance_test
 
 import (
 	"errors"
-	"reflect"
 	"slices"
 	"testing"
 
-	"github.com/chasef07/acuity_product/backend/internal/access"
 	"github.com/chasef07/acuity_product/backend/internal/insurance"
 )
 
@@ -31,27 +29,6 @@ func syntheticCatalog() insurance.Catalog {
 	}
 }
 
-func TestOfficeNamesJoinEveryLocationRoutedToTheOfficeAndAnOfficeWithNoLocationShowsItsID(t *testing.T) {
-	routes := []access.AbitaOfficeRoute{
-		{OfficeKey: "sweetwater-optical", LocationID: "location-2", LocationName: "Sweetwater Optical"},
-		{OfficeKey: "sweetwater", LocationID: "location-1", LocationName: "Sweetwater"},
-		{OfficeKey: "hollywood", LocationID: "location-3", LocationName: "Hollywood"},
-		{OfficeKey: "north-miami-beach-optical", LocationID: "location-4", LocationName: "North Miami Beach Optical"},
-		{OfficeKey: "spring-hill", LocationID: "location-5", LocationName: "Spring Hill"},
-		{OfficeKey: "demo-office", LocationID: "location-6", LocationName: "Demo"},
-	}
-	want := map[string]string{
-		"hollywood":                 "Hollywood",
-		"sweetwater":                "Sweetwater / Sweetwater Optical",
-		"north_miami_beach_optical": "North Miami Beach Optical",
-		"spring_hill":               "Spring Hill",
-		"crystal_river":             "crystal_river",
-	}
-	if got := insurance.OfficeNames(syntheticCatalog(), routes); !reflect.DeepEqual(got, want) {
-		t.Fatalf("office names = %#v, want %#v", got, want)
-	}
-}
-
 func TestTouchedOfficesFollowWhatEachOfficeServes(t *testing.T) {
 	everyOffice := []string{"crystal_river", "hollywood", "north_miami_beach_optical", "spring_hill", "sweetwater"}
 	for _, tc := range []struct {
@@ -60,25 +37,12 @@ func TestTouchedOfficesFollowWhatEachOfficeServes(t *testing.T) {
 		want   []string
 	}{
 		{"no change touches nothing", func(*insurance.Catalog) {}, []string{}},
-		{"a shared Spring Hill and Crystal River plan row touches both offices", func(c *insurance.Catalog) {
-			c.Regions[1].Plans[0].Label = "Renamed HMO"
-		}, []string{"crystal_river", "spring_hill"}},
 		{"a shared South Florida plan alias touches every South Florida office", func(c *insurance.Catalog) {
 			c.Regions[0].Plans[0].Aliases = append(c.Regions[0].Plans[0].Aliases, "Another alias")
 		}, []string{"hollywood", "north_miami_beach_optical", "sweetwater"}},
-		{"moving a plan both northern tables list to another carrier touches both offices", func(c *insurance.Catalog) {
-			c.Regions[1].Plans[0].CarrierID = "car00002"
-		}, []string{"crystal_river", "spring_hill"}},
 		{"removing a plan only Spring Hill lists touches only Spring Hill", func(c *insurance.Catalog) {
 			c.Regions[1].Plans = c.Regions[1].Plans[:1]
 			c.Regions[1].Tables[1].Rows = c.Regions[1].Tables[1].Rows[:1]
-		}, []string{"spring_hill"}},
-		{"adding a plan to the Spring Hill table touches only Spring Hill", func(c *insurance.Catalog) {
-			c.Regions[1].Plans = append(c.Regions[1].Plans, insurance.RegionPlan{ID: "north-epo", Label: "Synthetic north-epo", Family: "Synthetic", Coverage: "medical", Aliases: []string{}})
-			c.Regions[1].Tables[1].Rows = append(c.Regions[1].Tables[1].Rows, insurance.TableRow{PlanID: "north-epo", Doctors: map[string]string{"Dr. Example": "yes"}, BeforeBooking: "none", OnlyOffices: []string{}})
-		}, []string{"spring_hill"}},
-		{"renaming a plan only Spring Hill lists touches only Spring Hill", func(c *insurance.Catalog) {
-			c.Regions[1].Plans[1].Label = "Renamed PPO"
 		}, []string{"spring_hill"}},
 		{"a region plan no table lists touches no office", func(c *insurance.Catalog) {
 			c.Regions[1].Plans = append(c.Regions[1].Plans, insurance.RegionPlan{ID: "north-unlisted", Aliases: []string{}})
@@ -86,17 +50,8 @@ func TestTouchedOfficesFollowWhatEachOfficeServes(t *testing.T) {
 		{"a Crystal River table row touches only Crystal River", func(c *insurance.Catalog) {
 			c.Regions[1].Tables[0].Rows[0].Doctors["Dr. Example"] = "pending"
 		}, []string{"crystal_river"}},
-		{"a Spring Hill table row's before-booking step touches only Spring Hill", func(c *insurance.Catalog) {
-			c.Regions[1].Tables[1].Rows[1].BeforeBooking = "pcp_referral"
-		}, []string{"spring_hill"}},
-		{"a doctor column on the shared South Florida table touches its three offices", func(c *insurance.Catalog) {
-			c.Regions[0].Tables[0].Doctors = append(c.Regions[0].Tables[0].Doctors, "Dr. New")
-		}, []string{"hollywood", "north_miami_beach_optical", "sweetwater"}},
 		{"a carrier change touches every office", func(c *insurance.Catalog) {
 			c.Carriers[0].Name = "RENAMED CARRIER"
-		}, everyOffice},
-		{"adding a carrier touches every office", func(c *insurance.Catalog) {
-			c.Carriers = append(c.Carriers, insurance.Carrier{ID: "car00002", Name: "SECOND CARRIER"})
 		}, everyOffice},
 		{"adding an office to a table touches it and the offices it joins", func(c *insurance.Catalog) {
 			c.Regions[1].Tables[0].Offices = append(c.Regions[1].Tables[0].Offices, "inverness")

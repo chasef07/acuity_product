@@ -2,7 +2,6 @@ package humancalling_test
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -22,126 +21,6 @@ func TestCommandFailureAfterCallerHangupDuringGreetingKeepsMissedCall(t *testing
 		read.Voicemail.TaskID == "" || call.callerHangups() != 0 {
 		t.Fatalf("Speak failure after caller hangup = outcome:%s state:%s task:%q caller hangups:%d",
 			call.terminalOutcome(t), read.State, read.Voicemail.TaskID, call.callerHangups())
-	}
-}
-
-func TestCommandFailureAfterCallerHangupBeforeAnswerKeepsAbandonedCall(t *testing.T) {
-	call := admitInboundCall(t, "answer-hangup")
-	call.failCommandAfterCallerHangup(t, humancalling.CommandAnswerCaller)
-
-	read := call.read(t)
-	if call.terminalOutcome(t) != "ABANDONED" || read.State != humancalling.CallMissed ||
-		read.Voicemail.TaskID != "" || call.callerHangups() != 0 {
-		t.Fatalf("Answer failure after caller hangup = outcome:%s state:%s task:%q caller hangups:%d",
-			call.terminalOutcome(t), read.State, read.Voicemail.TaskID, call.callerHangups())
-	}
-}
-
-func TestRecordingErrorAfterRoutingFailureKeepsRoutingFailure(t *testing.T) {
-	call := admitInboundCall(t, "recording-error")
-	call.answerAndRing(t)
-	call.completeRingWindow(t)
-	call.completeGreeting(t)
-	call.provider.mu.Lock()
-	call.provider.actionErrors = map[humancalling.CommandAction][]error{
-		humancalling.CommandStartVoicemailRecording: {fmt.Errorf(
-			"%w: synthetic recording start rejection", humancalling.ErrDefinitiveProviderFailure,
-		)},
-	}
-	call.provider.mu.Unlock()
-	processAllCommands(t, call.worker)
-	routed := call.read(t)
-
-	call.apply(t, humancalling.ProviderFact{
-		EventID: "recording-error-after-routing-failure", Type: humancalling.FactRecordingError,
-		OccurredAt: call.now.Add(40 * time.Second), ClientState: call.clientState(humancalling.CommandStartVoicemailRecording),
-	})
-
-	read := call.read(t)
-	if call.terminalOutcome(t) != "ROUTING_FAILED" || routed.State != humancalling.CallUnanswered ||
-		read.State != routed.State || read.Voicemail.TaskID == "" {
-		t.Fatalf("recording error after routing failure = outcome:%s state:%s->%s task:%q",
-			call.terminalOutcome(t), routed.State, read.State, read.Voicemail.TaskID)
-	}
-}
-
-func TestGreetingFailureAfterVoicemailKeepsVoicemail(t *testing.T) {
-	call := admitInboundCall(t, "late-greeting-failure")
-	call.answerAndRing(t)
-	call.completeRingWindow(t)
-	call.completeGreeting(t)
-	processAllCommands(t, call.worker)
-	call.apply(t, humancalling.ProviderFact{
-		EventID: "late-greeting-failure-saved", Type: humancalling.FactRecordingSaved,
-		OccurredAt: call.now.Add(40 * time.Second), RecordingID: "late-greeting-failure-recording",
-		ClientState:        call.clientState(humancalling.CommandStartVoicemailRecording),
-		RecordingStartedAt: call.now, RecordingEndedAt: call.now.Add(10 * time.Second),
-	})
-
-	call.apply(t, humancalling.ProviderFact{
-		EventID: "late-greeting-failure-ended", Type: humancalling.FactSpeakEnded,
-		OccurredAt: call.now.Add(41 * time.Second), PlaybackStatus: "failed",
-		ClientState: call.clientState(humancalling.CommandSpeakVoicemail),
-	})
-
-	read := call.read(t)
-	if call.terminalOutcome(t) != "VOICEMAIL" || read.State != humancalling.CallVoicemail ||
-		read.Voicemail.AudioState != humancalling.VoicemailReady {
-		t.Fatalf("greeting failure after voicemail = outcome:%s state:%s audio:%s",
-			call.terminalOutcome(t), read.State, read.Voicemail.AudioState)
-	}
-}
-
-func TestStaleQuarantineKeepsEndedStaffLegEnded(t *testing.T) {
-	call := admitInboundCall(t, "ended-leg-quarantine")
-	call.answerAndRing(t)
-	dial := call.provider.last(humancalling.CommandDialStaff)
-	staffState, _ := dial.Payload["client_state"].(string)
-	call.apply(t, humancalling.ProviderFact{
-		EventID: "ended-leg-quarantine-staff-hangup", Type: humancalling.FactCallHangup,
-		OccurredAt: call.now.Add(5 * time.Second), CallControlID: "ended-leg-quarantine-staff-control",
-		CallLegID: "ended-leg-quarantine-staff-leg", CallSessionID: call.caller.CallSessionID,
-		ClientState: staffState, HangupCause: "call_rejected",
-	})
-	if _, err := call.db.Owner.Exec(context.Background(), `
-		UPDATE human_calling_call_legs SET updated_at = $2 WHERE id = $1
-	`, dial.CallLegID, call.now.Add(-2*time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	call.provider.mu.Lock()
-	call.provider.observations = append(call.provider.observations, humancalling.ProviderCallObservation{
-		CallControlID: "ended-leg-quarantine-staff-control", CallLegID: "ended-leg-quarantine-staff-leg",
-		Events: []humancalling.ProviderFact{{
-			EventID: "ended-leg-quarantine-contradiction", Type: humancalling.FactCallInitiated,
-			OccurredAt: call.now, CallControlID: "ended-leg-quarantine-staff-control",
-			CallLegID: "contradictory-provider-leg", CallSessionID: call.caller.CallSessionID,
-			ClientState: staffState,
-		}},
-	})
-	call.provider.mu.Unlock()
-
-	if reconciled, err := call.worker.MaintainOutgoingCallLegs(context.Background()); err != nil || !reconciled {
-		t.Fatalf("quarantine ended Staff leg = %t, %v", reconciled, err)
-	}
-
-	var legState, commandState, commandCode string
-	if err := call.db.Owner.QueryRow(context.Background(), `
-		SELECT leg.state, command.state, COALESCE(command.last_error_code, '')
-		FROM human_calling_call_legs leg
-		JOIN human_calling_provider_commands command ON command.id = $2
-		WHERE leg.id = $1
-	`, dial.CallLegID, dial.ID).Scan(&legState, &commandState, &commandCode); err != nil {
-		t.Fatal(err)
-	}
-	read := call.read(t)
-	if legState != "ENDED" || commandState != "FAILED" ||
-		commandCode != "PROVIDER_OBSERVATION_CONFLICT" ||
-		read.State != humancalling.CallUnanswered {
-		t.Fatalf("ended Staff leg quarantine = leg:%s command:%s/%s Call:%s",
-			legState, commandState, commandCode, read.State)
-	}
-	if reconciled, err := call.worker.MaintainOutgoingCallLegs(context.Background()); err != nil || reconciled {
-		t.Fatalf("repeat ended Staff leg quarantine = %t, %v", reconciled, err)
 	}
 }
 

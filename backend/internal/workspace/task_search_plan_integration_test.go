@@ -24,20 +24,11 @@ func TestTaskQueriesUseSearchAndLocationIndexes(t *testing.T) {
  SELECT md5(i::text)::uuid,$1,'location-'||i,'Synthetic Location '||i FROM generate_series(0,19) i`, practiceID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `WITH calls AS (
- INSERT INTO human_calling_calls(practice_id,location_id,direction,entry_point,caller_phone,terminal_outcome,ended_at,created_at,updated_at)
- SELECT $1,md5((i%20)::text)::uuid,'INBOUND','STANDALONE','+1555'||lpad(i::text,7,'0'),'RESOLVED',
- '2026-09-01'::timestamptz+i*interval '1 second','2026-09-01'::timestamptz+i*interval '1 second','2026-09-01'::timestamptz+i*interval '1 second'
- FROM generate_series(1,20000) i RETURNING *
- ) INSERT INTO work_tasks(practice_id,location_id,call_id,phone,title,state,origin,urgency,created_by_kind,created_by_subject,created_by_email,created_at,updated_at)
- SELECT practice_id,location_id,id,caller_phone,
- CASE WHEN caller_phone LIKE '%00' THEN 'Synthetic needle request' ELSE 'Synthetic task '||md5(id::text) END,
- 'OPEN','HUMAN_CALL_FOLLOW_UP','normal','HUMAN','synthetic-staff','staff@example.test',created_at,updated_at FROM calls`, practiceID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `ANALYZE work_tasks; ANALYZE access_locations`); err != nil {
-		t.Fatal(err)
-	}
+	insertPlanTasks(t, pool, `INSERT INTO work_tasks(practice_id,location_id,call_id,phone,title,state,origin,urgency,created_by_kind,created_by_subject,created_by_email,created_at,updated_at)
+ SELECT $1,md5((i%20)::text)::uuid,gen_random_uuid(),'+1555'||lpad(i::text,7,'0'),
+ CASE WHEN i%100=0 THEN 'Synthetic needle request' ELSE 'Synthetic task '||md5(i::text) END,
+ 'OPEN','HUMAN_CALL_FOLLOW_UP','normal','HUMAN','synthetic-staff','staff@example.test',placed.at,placed.at
+ FROM generate_series(1,12000) i CROSS JOIN LATERAL (SELECT '2026-09-01'::timestamptz+i*interval '1 second') placed(at)`, practiceID)
 	var locationIDs []string
 	if err := pool.QueryRow(ctx, `SELECT array_agg(id::text) FROM access_locations WHERE practice_id=$1`, practiceID).Scan(&locationIDs); err != nil {
 		t.Fatal(err)
@@ -53,7 +44,7 @@ func TestTaskQueriesUseSearchAndLocationIndexes(t *testing.T) {
 		if err := json.Unmarshal(raw, &plans); err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("query over 20,000 Tasks: %.3fms", plans[0]["Execution Time"])
+		t.Logf("query over 12,000 Tasks: %.3fms", plans[0]["Execution Time"])
 		return plans[0]["Plan"].(map[string]any)
 	}
 	var inspect func(map[string]any, func(map[string]any))
@@ -73,7 +64,7 @@ func TestTaskQueriesUseSearchAndLocationIndexes(t *testing.T) {
 	}{
 		{"NEEDLE", work.TaskOrderingRecent, "work_tasks_title_search_idx", 51},
 		{"needle request", work.TaskOrderingPriority, "work_tasks_title_search_idx", 51},
-		{"+1 555 001 2345", work.TaskOrderingRecent, "work_tasks_phone_digits_search_idx", 1},
+		{"+1 555 000 2345", work.TaskOrderingRecent, "work_tasks_phone_digits_search_idx", 1},
 	} {
 		tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 		if err != nil {

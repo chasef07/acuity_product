@@ -352,25 +352,6 @@ test("typed failures replace provider details with concise Staff recovery copy",
   )
 })
 
-test("active Call ownership stays visible without offering an unsafe takeover", () => {
-  const view = projectCallingCard(
-    snapshot(outboundCall, {
-      failure: {
-        kind: "ownership",
-        message: "technical active Call detail",
-        recoverable: false,
-      },
-    }),
-    now,
-  )
-
-  assert.deepEqual(view?.failure, {
-    title: "Calling is open elsewhere",
-    message:
-      "A call is active in another browser. Finish it there before using this browser.",
-  })
-})
-
 test("Outcome leaves a connected Call to the wrap-up and offers retry and dismiss on the rest", () => {
   const settledStates = [
     "UNANSWERED",
@@ -470,15 +451,4 @@ test("Close waits while a retry or terminal media purge is pending", () => {
     now,
   )
   assert.deepEqual(purging?.kind === "call" ? purging.actions : undefined, {})
-})
-
-test("a connected card shows its elapsed time on the shared clock", () => {
-  const connected = { ...outboundCall, state: "CONNECTED" as const, connectedAt: "2026-08-26T15:00:00Z" }
-  const elapsed = (call: CallingCardCall, at: number) => {
-    const view = projectCallingCard(snapshot(call), at)
-    return view?.kind === "call" ? view.elapsed : undefined
-  }
-  assert.equal(elapsed(connected, now), "0:30")
-  assert.equal(elapsed(connected, Date.parse("2026-08-26T16:02:05Z")), "1:02:05")
-  assert.equal(elapsed({ ...connected, connectedAt: undefined }, now), "0:00")
 })

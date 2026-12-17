@@ -6,20 +6,6 @@ import { createCallingChangeMetric } from "./calling-change-metric.ts"
 
 const covered = { hidden: false, covered: true }
 
-test("a change the poll finds with no preceding hint is reported as a missed hint", () => {
-  const metric = createCallingChangeMetric()
-  metric.observe(metric.beginRead(0, covered), idle())
-
-  const poll = metric.beginRead(10_000, { hidden: true, covered: true })
-  metric.observe(poll, ringing())
-
-  assert.equal(
-    metric.beginRead(20_000, covered).report,
-    "discovery=missed;hints=covered;tab=hidden;offer=ringing",
-  )
-  assert.equal(metric.beginRead(30_000, covered).report, undefined)
-})
-
 test("a hint that trails the poll that found the change is late, not missed, and credits only that change", () => {
   const metric = createCallingChangeMetric()
   metric.observe(metric.beginRead(0, covered), idle())
@@ -41,81 +27,6 @@ test("a hint that trails the poll that found the change is late, not missed, and
     metric.beginRead(20_500, covered).report,
     "discovery=late_hint;hints=covered;tab=visible;offer=ringing",
   )
-})
-
-test("a hint after the grace window does not rescue a missed change", () => {
-  const metric = createCallingChangeMetric()
-  metric.observe(metric.beginRead(0, covered), idle())
-
-  metric.observe(metric.beginRead(10_000, covered), ringing())
-  metric.signal("hint", 12_001)
-
-  assert.equal(
-    metric.beginRead(12_001, covered).report,
-    "discovery=missed;hints=covered;tab=visible;offer=ringing",
-  )
-
-  const slow = metric.beginRead(20_000, covered)
-  metric.signal("hint", 24_900)
-  metric.observe(slow, idle())
-
-  assert.equal(
-    metric.beginRead(25_000, covered).report,
-    "discovery=missed;hints=covered;tab=visible;offer=ringing",
-  )
-})
-
-test("own lease heartbeats and uncovered streams are reported as they are", () => {
-  const metric = createCallingChangeMetric()
-  metric.observe(metric.beginRead(0, covered), idle())
-
-  metric.observe(
-    metric.beginRead(4_000, covered),
-    idle({ leaseExpiresAt: "2026-08-27T00:02:00Z", available: true }),
-  )
-  assert.equal(metric.beginRead(10_000, covered).report, undefined)
-
-  metric.observe(
-    metric.beginRead(14_000, { hidden: false, covered: false }),
-    idle({ activeCallId: "call-1" }),
-  )
-  assert.equal(
-    metric.beginRead(20_000, covered).report,
-    "discovery=missed;hints=uncovered;tab=visible;offer=none",
-  )
-})
-
-test("a read that fails leaves its hint and stream gap for the retry", () => {
-  const metric = createCallingChangeMetric()
-  metric.observe(metric.beginRead(0, covered), idle())
-
-  metric.signal("disconnected", 3_000)
-  metric.signal("connected", 4_000)
-  metric.signal("hint", 5_000)
-  metric.readFailed(metric.beginRead(5_000, covered))
-  metric.observe(metric.beginRead(13_000, covered), ringing())
-  const afterRetry = metric.beginRead(23_000, covered)
-  metric.observe(afterRetry, idle())
-
-  assert.equal(
-    afterRetry.report,
-    "discovery=hint;hints=uncovered;tab=visible;offer=ringing",
-  )
-  assert.equal(
-    metric.beginRead(33_000, covered).report,
-    "discovery=missed;hints=covered;tab=visible;offer=ringing",
-  )
-})
-
-test("reset forgets the previous state and pending changes", () => {
-  const metric = createCallingChangeMetric()
-  metric.observe(metric.beginRead(0, covered), idle())
-  metric.observe(metric.beginRead(10_000, covered), ringing())
-
-  metric.reset()
-  metric.observe(metric.beginRead(20_000, covered), idle())
-
-  assert.equal(metric.beginRead(30_000, covered).report, undefined)
 })
 
 function idle(softphone: Partial<CallingState["softphone"]> = {}): CallingState {

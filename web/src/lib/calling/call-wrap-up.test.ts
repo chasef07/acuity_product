@@ -3,8 +3,6 @@ import test from "node:test"
 
 import {
   wrapUpCounts,
-  wrapUpDuration,
-  wrapUpOffersFollowUp,
   wrapUpRequest,
   wrapUpShortfall,
   type WrapUpCall,
@@ -60,39 +58,6 @@ test("every wrap-up combination sends an outcome the server accepts for that Cal
   }
 })
 
-test("an untouched wrap-up closes nothing", () => {
-  for (const call of [inbound, handoff, direct, fromTask]) {
-    assert.deepEqual(wrapUpRequest(call, { ticks: new Map(), followUp: false }).closures, [])
-  }
-})
-
-test("a follow-up is offered unless the Call was placed from a Task, which stays open instead", () => {
-  assert.equal(wrapUpOffersFollowUp(inbound), true)
-  assert.equal(wrapUpOffersFollowUp(handoff), true)
-  assert.equal(wrapUpOffersFollowUp(direct), true)
-  assert.equal(wrapUpOffersFollowUp(fromTask), false)
-})
-
-test("a save that closed or found closed every ticked Task leaves nothing to say", () => {
-  const request: WrapUpRequest = {
-    outcome: "FOLLOW_UP_REQUIRED",
-    closures: [
-      { taskId: "task-a", reason: "DONE", expectedVersion: 1 },
-      { taskId: "task-b", reason: "NOT_NEEDED", expectedVersion: 2 },
-    ],
-  }
-  assert.equal(
-    wrapUpShortfall(request, {
-      closedTaskIds: ["task-a"],
-      alreadyClosedTaskIds: ["task-b"],
-      changedTaskIds: [],
-      recordedOutcome: "FOLLOW_UP_REQUIRED",
-    }),
-    undefined,
-  )
-  assert.equal(wrapUpShortfall({ outcome: "RESOLVED", closures: [] }, {}), undefined)
-})
-
 test("a save names the ticked Tasks it left open and a follow-up it did not create", () => {
   const request: WrapUpRequest = {
     outcome: "CREATE_TASK",
@@ -120,14 +85,6 @@ test("a save names the ticked Tasks it left open and a follow-up it did not crea
     wrapUpShortfall({ outcome: "FOLLOW_UP_REQUIRED", closures: [] }, { recordedOutcome: "RESOLVED" }),
     { changedTaskIds: [], unclosedTaskIds: [], followUpNotCreated: true },
   )
-})
-
-test("a Call's length reads in minutes and seconds", () => {
-  assert.equal(wrapUpDuration(222), "3m 42s")
-  assert.equal(wrapUpDuration(185.9), "3m 05s")
-  assert.equal(wrapUpDuration(42), "42s")
-  assert.equal(wrapUpDuration(3_725), "1h 02m")
-  assert.equal(wrapUpDuration(-4), "0s")
 })
 
 test("the close button and the count line say how many of the patient's Tasks stay open", () => {

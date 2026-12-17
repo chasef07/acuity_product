@@ -15,26 +15,18 @@ export function patientRow(page: Page, phone: string) {
   return page.locator(`[data-testid="patient-row"][data-phone="${phone}"]`)
 }
 
-export async function patientListSettled(page: Page) {
-  await expect(page.getByTestId("patient-list-updated")).toHaveText("")
-}
-
 export async function showPatientTask(page: Page, phone: string) {
-  const row = patientRow(page, phone).getByRole("button")
+  const row = patientRow(page, phone)
   await expect(row).toBeVisible()
-  await patientListSettled(page)
-  const panel = page.getByTestId("context-panel")
-  const shown =
-    (await row.getAttribute("data-active")) !== null &&
-    (await panel.getAttribute("data-state")) === "open"
-  if (!shown) {
-    await row.click()
-    return
-  }
-  const top = await patientRow(page, phone).getAttribute("data-task-id")
-  const expanded = panel.locator('[data-expanded="true"]')
-  if (await expanded.count() > 0 && await expanded.getAttribute("data-patient-task-id") === top) return
-  await panel.locator(`[data-patient-task-id="${top}"]`).getByRole("button", { name: /^Open( Task:|$)/ }).click()
+  await expect(async () => {
+    await expect(page.getByTestId("patient-list-updated")).toHaveText("")
+    const top = await row.getAttribute("data-task-id", { timeout: 1_000 })
+    const shown = page.locator(
+      `[data-testid="context-panel"][data-state="open"] [data-expanded="true"][data-patient-task-id="${top}"]`,
+    )
+    if (await shown.count() === 0) await row.getByRole("button").click({ timeout: 1_000 })
+    await expect(shown).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 15_000 })
 }
 
 export function railFilter(page: Page, filter: RailFilter) {

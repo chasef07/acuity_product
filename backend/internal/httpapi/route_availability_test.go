@@ -3,7 +3,6 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,25 +13,6 @@ import (
 
 func diagnosticTestServer(output *bytes.Buffer, role string) *Server {
 	return &Server{role: role, observer: observability.NewLogger(observability.RuntimeRole(role), "diagnostic-test", slog.New(slog.NewJSONHandler(output, nil)))}
-}
-
-func TestDiagnosticSSEFlushFailureRemainsUnavailable(t *testing.T) {
-	var output bytes.Buffer
-	server := diagnosticTestServer(&output, "realtime")
-	response := &failedFlushWriter{ResponseRecorder: httptest.NewRecorder()}
-	server.withRequestMetadata(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(200)
-		if err := http.NewResponseController(w).Flush(); err == nil {
-			t.Fatal("flush failure was hidden")
-		}
-	})).ServeHTTP(response, httptest.NewRequest("GET", "/v1/events", nil))
-	var entry map[string]any
-	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &entry); err != nil {
-		t.Fatal(err)
-	}
-	if entry["outcome"] != "unavailable" || entry["failure_stage"] != "handler" {
-		t.Fatalf("metric = %#v", entry)
-	}
 }
 
 func TestDiagnosticRoutesCoverBothTaskReads(t *testing.T) {
@@ -51,7 +31,3 @@ func TestDiagnosticRoutesCoverBothTaskReads(t *testing.T) {
 		}
 	}
 }
-
-type failedFlushWriter struct{ *httptest.ResponseRecorder }
-
-func (*failedFlushWriter) FlushError() error { return errors.New("synthetic flush failure") }

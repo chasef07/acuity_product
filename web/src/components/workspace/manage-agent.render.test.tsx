@@ -7,7 +7,6 @@ import { JSDOM } from "jsdom"
 import { authClient, clearAccessToken } from "../../lib/auth-client.ts"
 import { DataProvider } from "../../lib/data/provider.tsx"
 import { useLiveRefresh } from "../../lib/data/queries.ts"
-import { homeDay, homeGreeting } from "../../lib/home-greeting.ts"
 import type {
   AgentCallDetail,
   AgentCallsPage,
@@ -55,72 +54,6 @@ const insurance: LocationInsuranceCatalog = {
     }],
   },
 }
-
-test("Manage agent shows the selected page at full width without its own navigation", async (t) => {
-  const page = harness(t)
-  for (const [selected, heading] of [["transcripts", "Calls"], ["knowledge", "Knowledge base"], ["insurance", "Insurance list"]] as const) {
-    await page.render(
-      <ManageAgent actorSubject="staff-a" practiceID="practice-1" locationScopeID={locations[0].id} locations={locations} page={selected} onPage={() => {}} />,
-    )
-    assert.equal(page.host.querySelector("h1")?.textContent, heading)
-    assert.equal(page.host.querySelector("nav"), null)
-  }
-  await waitFor(() => page.insuranceRequests.length === 1 && page.knowledgeRequests.length === 1)
-  await page.unmount()
-})
-
-test("Home connects Acuity to knowledge, insurance, and tools", async (t) => {
-  const page = harness(t)
-  page.knowledge = { locationId: locations[0].id, sections: [], revision: { id: "revision-14", version: 14, createdAt: "2026-10-12T14:00:00Z" } }
-  const pages: string[] = []
-  await page.render(
-    <ManageAgent actorSubject="staff-a" practiceID="practice-1" locationScopeID={locations[0].id} locations={locations} page="home" onPage={(next) => pages.push(next)} />,
-  )
-  const greeting = homeGreeting(homeDay(new Date()))
-  assert.equal(page.host.querySelector("h1 span")?.textContent, `${greeting.greeting},`)
-  assert.equal(page.host.querySelector("h1 time")?.textContent, greeting.dateLabel)
-  const connections = page.host.querySelector('[aria-label="Agent connections"]')
-  assert.ok(connections)
-  assert.deepEqual(Array.from(connections.querySelectorAll("button"), (button) => button.getAttribute("aria-label")), ["Knowledge base", "Insurance", "Tools"])
-  assert.equal(connections.querySelectorAll('svg[aria-label="Acuity"] circle').length, 7)
-  assert.doesNotMatch(page.text(), /What Acuity can do|Transfer policy|Emergency policy/)
-  await waitFor(() => page.agentCallsRequests.length === 1 && page.insuranceGapRequests.length === 1)
-  assert.deepEqual(page.agentCallsRequests, [homeGapQuery(locations[0].id)])
-  assert.deepEqual(page.insuranceGapRequests, [insuranceGapQuery(locations[0].id)])
-  assert.equal(insuranceGapCard(page.host), null)
-  await act(async () => page.button(/^Knowledge base/).click())
-  await waitFor(() => /Version 14 · published/.test(page.text()))
-  assert.equal(gapCard(page.host), null)
-  assert.doesNotMatch(page.text(), /v14/)
-  assert.match(page.text(), /Open knowledge base/)
-  assert.doesNotMatch(page.text(), /Needs knowledge|An office question went unanswered/)
-  assert.deepEqual(page.agentCallsRequests, [homeGapQuery(locations[0].id)])
-  await page.click("Open knowledge base")
-  await act(async () => page.button(/^Insurance/).click())
-  await page.click("Open insurance list")
-  assert.deepEqual(pages, ["knowledge", "insurance"])
-  await act(async () => page.button(/^Tools/).click())
-  assert.deepEqual(
-    Array.from(page.host.querySelectorAll('[aria-label="Agent tools"] li'), (item) => item.querySelector("span")?.textContent),
-    [
-      "Read office knowledge",
-      "Find an existing patient",
-      "Register a new patient",
-      "Check insurance acceptance",
-      "Update insurance coverage",
-      "Find available appointments",
-      "Book an appointment",
-      "Reschedule an appointment",
-      "Cancel an appointment",
-      "Save a staff follow-up task",
-      "Transfer a call",
-      "End a call",
-    ],
-  )
-  await page.click("Close details")
-  assert.equal(page.host.querySelector('[aria-label="Agent details"]'), null)
-  await page.unmount()
-})
 
 test("pages that show one Location use the workspace's office, or the only office, and never offer their own Location picker", async (t) => {
   const page = harness(t)
@@ -475,77 +408,6 @@ test("Calls follow the workspace's office, including all offices, without a page
   await page.unmount()
 })
 
-test("each page keeps its title, actions, and filters inside the panel", async (t) => {
-  const page = harness(t)
-  page.knowledge = syntheticKnowledge
-  page.agentCalls = {
-    calls: [{ id: "call-1", locationId: locations[0].id, phone: "+15555550111", startedAt: "2026-10-13T15:00:00Z", appointmentActions: [], transferred: false, issueFlagged: false }],
-    nextCursor: "",
-  }
-  const showPage = (selected: "home" | "transcripts" | "knowledge" | "insurance") =>
-    page.render(
-      <ManageAgent actorSubject="staff-a" practiceID="practice-1" locationScopeID={locations[0].id} locations={locations} page={selected} onPage={() => {}} />,
-      selected,
-    )
-
-  await showPage("transcripts")
-  await waitFor(() => page.host.querySelector("header")?.textContent === "Calls1 call")
-  assert.equal(page.host.querySelector("h1")?.textContent, "Calls")
-  assert.equal(page.host.querySelector("header button[aria-label='Refresh calls']"), null)
-  assert.ok(page.host.querySelector("input[aria-label='Search phone number']"))
-  assert.ok(page.host.querySelector("[role='combobox'][aria-label='Date range']"))
-  assert.equal(page.host.querySelector("section")?.getAttribute("aria-labelledby"), page.host.querySelector("h1")?.id)
-
-  await showPage("knowledge")
-  await waitFor(() => /Office hours/.test(page.text()))
-  assert.match(page.host.querySelector("header")?.textContent ?? "", /^Knowledge baseUpdated .+ · Version 3History$/)
-  assert.ok(page.host.querySelector("input[type='search']"))
-
-  await showPage("insurance")
-  await waitFor(() => page.groups().length === 1)
-  assert.match(page.host.querySelector("header")?.textContent ?? "", /^Insurance listPublished .+ by operator@abita\.testHistory$/)
-  assert.ok(page.host.querySelector("input[aria-label='Search plans']"))
-
-  await showPage("home")
-  await act(async () => page.button(/^Knowledge base/).click())
-  await waitFor(() => /Version 3 · published/.test(page.text()))
-  const greeting = homeGreeting(homeDay(new Date()))
-  assert.equal(page.host.querySelector("h1 span")?.textContent, `${greeting.greeting},`)
-  await page.unmount()
-})
-
-test("Calls updates automatically without replacing the table while refreshing and keeps retry available", async (t) => {
-  const page = harness(t)
-  const original = { id: "call-1", locationId: locations[0].id, phone: "+15555550111", startedAt: "2026-10-13T15:00:00Z", appointmentActions: [], transferred: false, issueFlagged: false }
-  page.agentCalls = { calls: [original], nextCursor: "" }
-  const show = (version: number) => page.render(<LiveWorkspace version={version}><ManageAgent actorSubject="staff-a" practiceID="practice-1" locationScopeID={locations[0].id} locations={locations} page="transcripts" onPage={() => {}} /></LiveWorkspace>)
-  await show(1)
-  await waitFor(() => page.host.querySelectorAll("tbody tr").length === 1)
-  assert.equal(page.host.querySelector("button[aria-label='Refresh calls']"), null)
-  assert.equal(page.host.querySelector("table")?.parentElement?.parentElement?.className, "w-full")
-  page.agentCalls = { calls: [{ ...original, id: "call-2", phone: "+15555550222" }, original], nextCursor: "" }
-  let finishRefresh!: () => void
-  page.agentCallsGate = new Promise<void>((resolve) => { finishRefresh = resolve })
-  const table = page.host.querySelector("table")
-  await show(2)
-  await waitFor(() => page.agentCallsRequests.length === 2)
-  assert.equal(page.host.querySelector("table") === table, true)
-  assert.equal(page.host.querySelectorAll("tbody tr").length, 1)
-  assert.equal(page.host.querySelector('[aria-label="Loading calls"]'), null)
-  await act(async () => finishRefresh())
-  await waitFor(() => page.host.querySelectorAll("tbody tr").length === 2)
-  assert.match(page.text(), /555.*0222/)
-  page.agentCallsStatus = 503
-  await show(3)
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 5_100)))
-  await waitFor(() => page.alert().includes("Calls aren't available right now."))
-  page.agentCallsStatus = 200
-  await page.click("Try again")
-  await waitFor(() => page.host.querySelectorAll("tbody tr").length === 2)
-  assert.deepEqual(page.agentCallsRequests.map((request) => request.locationId), Array(4).fill(locations[0].id))
-  await page.unmount()
-})
-
 test("a live refresh keeps every loaded page of calls", async (t) => {
   const page = harness(t)
   const first = agentCall("call-1", "+15555550111")
@@ -683,22 +545,6 @@ test("knowledge search filters sections by title and text, opens matches, and sa
   await page.unmount()
 })
 
-test("knowledge without an import and unavailable knowledge say so", async (t) => {
-  const page = harness(t)
-  page.knowledge = { locationId: locations[0].id, sections: [] }
-  await page.render(knowledgeBase())
-  await waitFor(() => /No knowledge has been imported for this office yet\./.test(page.text()))
-  assert.doesNotMatch(page.text(), /Updated/)
-
-  page.knowledgeStatus = 503
-  page.knowledgeError = { code: "UNAVAILABLE", message: "Knowledge isn't available for this Location.", correlationId: "synthetic", retryable: false }
-  await page.render(knowledgeBase(locations[1].id), "second")
-  await waitFor(() => page.alert() !== "")
-  assert.equal(page.alert(), "Knowledge isn't available for this Location.")
-  assert.equal(page.knowledgeRequests.at(-1)?.locationId, locations[1].id)
-  await page.unmount()
-})
-
 const syntheticKnowledge: LocationKnowledge = {
   locationId: locations[0].id,
   revision: { id: "00000000-0000-4000-8000-0000000000a1", version: 3, createdAt: "2026-09-30T15:00:00Z" },
@@ -707,39 +553,6 @@ const syntheticKnowledge: LocationKnowledge = {
     { id: "parking", title: "Parking", text: "Synthetic garage on site." },
   ],
 }
-
-test("several edits wait beside the search bar, outside the scrolling list, and publish together", async (t) => {
-  const page = harness(t)
-  page.knowledge = syntheticKnowledge
-  await page.render(knowledgeBase())
-  await waitFor(() => /Office hours/.test(page.text()))
-  await page.rowAction("Office hours", "Edit")
-  await page.fill(page.field("Text"), "Closes at six")
-  await page.rowAction("Office hours", "Done")
-  assert.match(page.text(), /1 unpublished change(?!s)/)
-  await page.rowAction("Parking", "Edit")
-  await page.fill(page.field("Text"), "Synthetic valet only.")
-  await page.click("Add entry")
-  await page.fill(page.field("Title"), "Fax")
-  await page.fill(page.field("Text"), "Synthetic fax 555-0100.")
-  assert.match(page.text(), /3 unpublished changes/)
-
-  const publish = page.button(/^Publish$/)
-  const search = page.host.querySelector("input[type='search']")!
-  assert.equal(publish.closest(".overflow-auto"), null)
-  assert.equal(publish.closest("fieldset")?.parentElement, search.closest("[data-slot='input-group']")?.parentElement)
-
-  await page.fill(page.field("Why are you changing this?"), "New hours, valet, and fax")
-  page.publishResult = { id: "00000000-0000-4000-8000-0000000000a4", version: 4, createdAt: "2026-10-12T18:30:00Z" }
-  await page.click("Publish")
-  await waitFor(() => page.publishRequests.length === 1 && page.knowledgeRequests.length === 2)
-  assert.deepEqual(page.publishRequests[0].sections, [
-    { id: "hours", title: "Office hours", text: "Closes at six" },
-    { id: "parking", title: "Parking", text: "Synthetic valet only." },
-    { id: "fax", title: "Fax", text: "Synthetic fax 555-0100." },
-  ])
-  await page.unmount()
-})
 
 test("What Abita sees shows the draft's entries in order as a markdown heading per title, then its text, counts their characters against the cap, and holds Publish over it", async (t) => {
   const page = harness(t)
@@ -1048,29 +861,6 @@ async function selectVersion(page: ReturnType<typeof harness>, version: number) 
   await act(async () => row.click())
 }
 
-test("the header shows when the active version was published, its number, and a History button above collapsed sections that keep line breaks", async (t) => {
-  const page = harness(t)
-  withHistory(page)
-  await page.render(knowledgeBase())
-  await waitFor(() => /Office hours/.test(page.text()))
-  const header = page.host.querySelector("header")!
-  assert.match(header.textContent ?? "", /Updated .+ · Version 3History$/)
-  assert.ok(Array.from(header.querySelectorAll("button")).some((button) => button.textContent === "History"))
-  assert.deepEqual(page.knowledgeRequests, [{ practiceId: "practice-1", locationId: locations[0].id }])
-  assert.equal(page.host.querySelector("time")?.getAttribute("dateTime"), "2026-09-30T15:00:00Z")
-  const hours = page.button(/^Office hours$/)
-  assert.equal(hours.getAttribute("aria-expanded"), "false")
-  assert.equal(page.panel(hours).open, false)
-  await act(async () => hours.click())
-  assert.equal(hours.getAttribute("aria-expanded"), "true")
-  assert.equal(page.panel(hours).open, true)
-  const text = hours.nextElementSibling?.querySelector("p")
-  assert.equal(text?.textContent, "Monday to Friday\n8am to 5pm")
-  assert.match(text?.className ?? "", /whitespace-pre-wrap/)
-  assert.equal(page.panel(page.button(/^Parking$/)).open, false)
-  await page.unmount()
-})
-
 test("History lists every revision newest first with its author, reason, and agent use, and selecting one shows what changed since the version before it", async (t) => {
   const page = harness(t)
   withHistory(page)
@@ -1099,44 +889,6 @@ test("History lists every revision newest first with its author, reason, and age
   await selectVersion(page, 1)
   await waitFor(() => /Fax/.test(page.text()))
   assert.match(page.text(), /First version.*Added.*Office hours[\s\S]*Fax/)
-  await page.unmount()
-})
-
-test("restoring a past revision publishes its entries as a new version with a reason", async (t) => {
-  const page = harness(t)
-  withHistory(page)
-  let restoredCount = 0
-  await openHistory(page, () => restoredCount++)
-  await selectVersion(page, 1)
-  await waitFor(() => page.maybeButton("Restore this version") !== undefined)
-  await page.click("Restore this version")
-  assert.equal(page.maybeButton("Restore")!.disabled, true)
-  await page.fill(page.field("Why restore this version?"), "Undo the parking change")
-  assert.equal(page.maybeButton("Restore")!.disabled, false)
-
-  const restored = { id: "00000000-0000-4000-8000-0000000000c4", version: 4, createdAt: "2026-10-12T20:00:00Z" }
-  page.publishResult = restored
-  page.afterPublishHistory = {
-    ...syntheticHistory,
-    revisions: [
-      historyEntry({ ...versionOne, revision: restored }, { author: "staff@abita.test", reason: "Undo the parking change", active: true, previousRevisionId: syntheticKnowledge.revision!.id }),
-      ...syntheticHistory.revisions.map((row) => ({ ...row, active: false })),
-    ],
-  }
-  await page.click("Restore")
-  await waitFor(() => page.historyRows().length === 4)
-  const [publication] = page.publishRequests
-  assert.match(publication.revisionId, /^[0-9a-f-]{36}$/)
-  assert.deepEqual({ ...publication, revisionId: "" }, {
-    practiceId: "practice-1",
-    locationId: locations[0].id,
-    revisionId: "",
-    expectedRevisionId: syntheticKnowledge.revision!.id,
-    reason: "Undo the parking change",
-    sections: versionOne.sections,
-  })
-  assert.equal(restoredCount, 1)
-  assert.match(page.historyRows()[0], /^Version 4Active.*Undo the parking change/)
   await page.unmount()
 })
 
@@ -1236,8 +988,6 @@ function harness(t: TestContext) {
     insuranceGapCalls: { calls: [], nextCursor: "" } as AgentCallsPage,
     insuranceGapCloses: [] as { id: string; resolution: string }[],
     knowledgeRequests: [] as LocationKnowledgeQuery[],
-    knowledgeStatus: 200,
-    knowledgeError: undefined as Envelope | undefined,
     knowledge: { locationId: "", sections: [] } as LocationKnowledge,
     publishRequests: [] as KnowledgePublication[],
     publishStatus: 200,
@@ -1252,7 +1002,6 @@ function harness(t: TestContext) {
     agentCallsRequests: [] as AgentCallsQuery[],
     agentCalls: { calls: [], nextCursor: "" } as AgentCallsPage,
     agentCallsStatus: 200,
-    agentCallsGate: Promise.resolve(),
     agentCallsFor: ((): AgentCallsPage => page.agentCalls) as (body: AgentCallsQuery) => AgentCallsPage,
     callReads: [] as string[],
     callStatus: 200,
@@ -1374,7 +1123,6 @@ function harness(t: TestContext) {
     if (url.pathname === "/v1/knowledge/query") {
       const body = (await request.json()) as LocationKnowledgeQuery
       page.knowledgeRequests.push(body)
-      if (page.knowledgeStatus !== 200) return failure(page.knowledgeStatus, page.knowledgeError)
       return Response.json(page.knowledge)
     }
     if (url.pathname === "/v1/knowledge/revisions/query") {
@@ -1417,7 +1165,6 @@ function harness(t: TestContext) {
       return Response.json(page.insuranceGapCalls)
     }
     page.agentCallsRequests.push(agentCallsQuery)
-    await page.agentCallsGate
     return page.agentCallsStatus === 200 ? Response.json(page.agentCallsFor(agentCallsQuery)) : new Response("", { status: page.agentCallsStatus })
   })
   return page

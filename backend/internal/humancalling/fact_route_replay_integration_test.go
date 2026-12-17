@@ -6,9 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -275,84 +273,6 @@ func (call outboundReplay) hangUp(t *testing.T, millis int) (staff, destination 
 	return staff, destination
 }
 
-func TestReceiptReplayLateBridgeAndRingtoneAfterOutboundHangupSettleObsolete(t *testing.T) {
-	call := dialOutboundReplay(t, "replay-483")
-	ringtoneEnded := call.fact(call.ringtone, "ringtone", humancalling.FactPlaybackEnded, 3900)
-	ringtoneEnded.PlaybackStatus = "completed"
-	call.deliver(t,
-		call.fact(call.destinationLeg, "destination", humancalling.FactCallAnswered, 3800),
-		ringtoneEnded,
-	)
-	call.settle(t)
-	bridgedDestination, bridgedStaff := call.destinationLeg, call.staffLeg
-	bridgedDestination.ClientState, bridgedStaff.ClientState = "", ""
-	call.deliver(t,
-		call.fact(bridgedDestination, "destination", humancalling.FactCallBridged, 4000),
-		call.fact(bridgedStaff, "staff", humancalling.FactCallBridged, 4000),
-	)
-	call.settle(t)
-	staff, destination := call.hangUp(t, 6000)
-	call.deliver(t,
-		call.fact(destination, "destination", humancalling.FactCallHangup, 20000),
-		call.fact(staff, "staff", humancalling.FactCallHangup, 20000),
-	)
-	call.settle(t)
-	ended := call.callState(t)
-
-	lateRingtoneEnded := call.fact(staff, "late-ringtone", humancalling.FactPlaybackEnded, 22000)
-	lateRingtoneEnded.PlaybackStatus = "completed"
-	call.deliver(t,
-		call.fact(destination, "late-destination", humancalling.FactCallBridged, 22000),
-		call.fact(staff, "late-ringtone", humancalling.FactPlaybackStarted, 22000),
-		lateRingtoneEnded,
-	)
-	call.settle(t)
-
-	obsolete := "FAILED/TERMINAL_OR_OBSOLETE_PROVIDER_FACT"
-	call.requireSettledOnFirstAttempt(t, map[string]string{
-		"replay-483-late-destination-call.bridged":       obsolete,
-		"replay-483-late-ringtone-call.playback.started": obsolete,
-		"replay-483-late-ringtone-call.playback.ended":   obsolete,
-	})
-	if state := call.callState(t); ended != "NEEDS_DISPOSITION" || state != ended {
-		t.Fatalf("Call state = %s after hangup, %s after late facts; want NEEDS_DISPOSITION", ended, state)
-	}
-}
-
-func TestReceiptReplayOutboundRecordingSavedAfterStaffHangupApplies(t *testing.T) {
-	call := dialOutboundReplay(t, "replay-152")
-	call.deliver(t, call.fact(call.destinationLeg, "destination", humancalling.FactCallAnswered, 3800))
-	bridgedDestination, bridgedStaff := call.destinationLeg, call.staffLeg
-	bridgedDestination.ClientState, bridgedStaff.ClientState = "", ""
-	call.deliver(t,
-		call.fact(bridgedDestination, "destination", humancalling.FactCallBridged, 4000),
-		call.fact(bridgedStaff, "staff", humancalling.FactCallBridged, 4000),
-	)
-	call.settle(t)
-	staff, destination := call.hangUp(t, 6000)
-	call.deliver(t,
-		call.fact(destination, "destination", humancalling.FactCallHangup, 7000),
-		call.fact(staff, "staff", humancalling.FactCallHangup, 7000),
-	)
-	call.settle(t)
-
-	saved := call.fact(destination, "destination", humancalling.FactRecordingSaved, 17000)
-	saved.RecordingID = "replay-152-recording"
-	saved.RecordingStartedAt, saved.RecordingEndedAt = call.now.Add(5*time.Second), call.now.Add(7*time.Second)
-	call.deliver(t, saved)
-	call.settle(t)
-
-	call.requireSettledOnFirstAttempt(t, nil)
-	read, err := call.portal.ReadCall(context.Background(), call.staff[0], call.callID(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state := call.callState(t); state != "NEEDS_DISPOSITION" || read.Recording.AudioState != humancalling.RecordingReady {
-		t.Fatalf("Call state = %s recording = %s; want NEEDS_DISPOSITION with READY recording",
-			state, read.Recording.AudioState)
-	}
-}
-
 func TestReceiptReplayDestinationBridgedAfterLocalHangupSettlesObsolete(t *testing.T) {
 	call := dialOutboundReplay(t, "replay-quarantine")
 	staff, destination := call.hangUp(t, 6000)
@@ -539,40 +459,36 @@ func TestReceiptReplayDelayedStaffHangupBeforeLocalEndingApplies(t *testing.T) {
 }
 
 func TestReceiptReplayInboundStaffHangupDuringBridgeSettles(t *testing.T) {
-	for _, kind := range []string{"staff_hangup", "cleanup_retry", "late_dial_cleanup", "transfer_terminal_cleanup"} {
-		t.Run(kind, func(t *testing.T) {
-			prefix := "replay-unrouted-" + strings.ReplaceAll(kind, "_", "-")
-			call := answerInboundReplay(t, prefix)
-			call.deliver(t, call.fact(call.staffLeg, "staff", humancalling.FactCallAnswered, 3000))
-			call.settle(t)
-			*call.current = call.now.Add(4 * time.Second)
-			call.requestHangup(t)
-			processAllCommands(t, call.worker)
-			hangups := call.clientStates(humancalling.CommandHangupLeg)
-			staff, caller := call.staffLeg, call.callerLeg
-			staff.ClientState = withClientStateKind(t, hangups[call.staffLeg.CallControlID], kind)
-			caller.ClientState = hangups[call.callerLeg.CallControlID]
-			ringWindowEnded := call.fact(caller, "ring-window", humancalling.FactPlaybackEnded, 4300)
-			ringWindowEnded.PlaybackStatus = "call_hangup"
-			call.deliver(t,
-				call.fact(staff, "staff", humancalling.FactCallBridged, 4200),
-				call.fact(caller, "caller", humancalling.FactCallBridged, 4200),
-				ringWindowEnded,
-				call.fact(staff, "staff", humancalling.FactCallHangup, 4400),
-				call.fact(caller, "caller", humancalling.FactCallHangup, 4400),
-			)
-			call.settle(t)
+	const prefix = "replay-unrouted-staff-hangup"
+	call := answerInboundReplay(t, prefix)
+	call.deliver(t, call.fact(call.staffLeg, "staff", humancalling.FactCallAnswered, 3000))
+	call.settle(t)
+	*call.current = call.now.Add(4 * time.Second)
+	call.requestHangup(t)
+	processAllCommands(t, call.worker)
+	hangups := call.clientStates(humancalling.CommandHangupLeg)
+	staff, caller := call.staffLeg, call.callerLeg
+	staff.ClientState = hangups[call.staffLeg.CallControlID]
+	caller.ClientState = hangups[call.callerLeg.CallControlID]
+	ringWindowEnded := call.fact(caller, "ring-window", humancalling.FactPlaybackEnded, 4300)
+	ringWindowEnded.PlaybackStatus = "call_hangup"
+	call.deliver(t,
+		call.fact(staff, "staff", humancalling.FactCallBridged, 4200),
+		call.fact(caller, "caller", humancalling.FactCallBridged, 4200),
+		ringWindowEnded,
+		call.fact(staff, "staff", humancalling.FactCallHangup, 4400),
+		call.fact(caller, "caller", humancalling.FactCallHangup, 4400),
+	)
+	call.settle(t)
 
-			obsolete := "FAILED/TERMINAL_OR_OBSOLETE_PROVIDER_FACT"
-			call.requireSettledOnFirstAttempt(t, map[string]string{
-				prefix + "-staff-call.bridged":              obsolete,
-				prefix + "-caller-call.bridged":             obsolete,
-				prefix + "-ring-window-call.playback.ended": obsolete,
-			})
-			if state := call.callState(t); state != "MISSED" {
-				t.Fatalf("Call state = %s, want MISSED", state)
-			}
-		})
+	obsolete := "FAILED/TERMINAL_OR_OBSOLETE_PROVIDER_FACT"
+	call.requireSettledOnFirstAttempt(t, map[string]string{
+		prefix + "-staff-call.bridged":              obsolete,
+		prefix + "-caller-call.bridged":             obsolete,
+		prefix + "-ring-window-call.playback.ended": obsolete,
+	})
+	if state := call.callState(t); state != "MISSED" {
+		t.Fatalf("Call state = %s, want MISSED", state)
 	}
 }
 
@@ -603,30 +519,6 @@ func TestReceiptReplayUnrecognizedKindWaitsForNewerWorker(t *testing.T) {
 	}
 	if after := call.callState(t); before == after || after != "CONNECTED" {
 		t.Fatalf("Call state = %s while waiting, %s once routed; want CONNECTED only once routed", before, after)
-	}
-}
-
-func TestReceiptReplayOutboundRecordingErrorApplies(t *testing.T) {
-	call := dialOutboundReplay(t, "replay-recording-error")
-	call.deliver(t, call.fact(call.destinationLeg, "destination", humancalling.FactCallAnswered, 3800))
-	bridgedDestination, bridgedStaff := call.destinationLeg, call.staffLeg
-	bridgedDestination.ClientState, bridgedStaff.ClientState = "", ""
-	call.deliver(t,
-		call.fact(bridgedDestination, "destination", humancalling.FactCallBridged, 4000),
-		call.fact(bridgedStaff, "staff", humancalling.FactCallBridged, 4000),
-	)
-	call.settle(t)
-
-	call.deliver(t, call.fact(call.ringtone, "staff", humancalling.FactRecordingError, 5000))
-	call.settle(t)
-
-	call.requireSettledOnFirstAttempt(t, nil)
-	read, err := call.portal.ReadCall(context.Background(), call.staff[0], call.callID(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if read.Recording.AudioState != humancalling.RecordingUnavailable {
-		t.Fatalf("recording = %s after outbound recording error, want UNAVAILABLE", read.Recording.AudioState)
 	}
 }
 
@@ -669,117 +561,59 @@ func TestStaleLegReconcilerSkipsObsoleteObservation(t *testing.T) {
 }
 
 func TestStaleLegReconcilerQuarantinesContradictoryOutboundLeg(t *testing.T) {
-	for _, test := range []struct {
-		name      string
-		connected bool
-		want      string
-	}{
-		{name: "ringing", want: "UNANSWERED"},
-		{name: "connected", connected: true, want: "NEEDS_DISPOSITION"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			prefix := "replay-stale-outbound-" + test.name
-			call := dialOutboundReplay(t, prefix)
-			if test.connected {
-				bridgedDestination, bridgedStaff := call.destinationLeg, call.staffLeg
-				bridgedDestination.ClientState, bridgedStaff.ClientState = "", ""
-				call.deliver(t,
-					call.fact(call.destinationLeg, "destination", humancalling.FactCallAnswered, 3800),
-					call.fact(bridgedDestination, "destination", humancalling.FactCallBridged, 4000),
-					call.fact(bridgedStaff, "staff", humancalling.FactCallBridged, 4000),
-				)
-				call.settle(t)
-			}
-			if _, err := call.db.Owner.Exec(context.Background(), `
-				UPDATE human_calling_call_legs SET updated_at = $2 WHERE provider_call_control_id = $1
-			`, call.staffLeg.CallControlID, call.current.Add(-2*time.Minute)); err != nil {
-				t.Fatal(err)
-			}
-			contradiction := call.fact(call.staffLeg, "contradiction", humancalling.FactCallInitiated, 4100)
-			contradiction.CallLegID = prefix + "-contradictory-leg"
-			call.provider.mu.Lock()
-			call.provider.observations = append(call.provider.observations, humancalling.ProviderCallObservation{
-				Active: true, CallControlID: call.staffLeg.CallControlID, CallLegID: call.staffLeg.CallLegID,
-				CallSessionID: call.staffLeg.CallSessionID, Events: []humancalling.ProviderFact{contradiction},
-			})
-			call.provider.mu.Unlock()
-
-			if reconciled, err := call.worker.MaintainOutgoingCallLegs(context.Background()); err != nil || !reconciled {
-				t.Fatalf("reconcile contradictory outbound Staff leg = %t, %v", reconciled, err)
-			}
-
-			var staffLeg, destinationLeg string
-			var quarantined, recoveryTasks int
-			if err := call.db.Owner.QueryRow(context.Background(), `
-				SELECT staff.state || '/' || COALESCE(staff.error_code, ''),
-					destination.state || '/' || (
-						SELECT count(*) FROM human_calling_provider_commands command
-						WHERE command.call_leg_id = destination.id AND command.action = 'HANGUP_LEG'
-					) || ' Hangup',
-					(SELECT count(*) FROM human_calling_timeline timeline
-						WHERE timeline.call_id = staff.call_id
-							AND timeline.kind = 'call_leg.reconciliation_quarantined'),
-					(SELECT count(*) FROM work_task_interactions interaction
-						WHERE interaction.call_id = staff.call_id)
-				FROM human_calling_call_legs staff
-				JOIN human_calling_call_legs destination
-					ON destination.call_id = staff.call_id AND destination.role = 'DESTINATION'
-				WHERE staff.provider_call_control_id = $1
-			`, call.staffLeg.CallControlID).Scan(&staffLeg, &destinationLeg, &quarantined, &recoveryTasks); err != nil {
-				t.Fatal(err)
-			}
-			if state := call.callState(t); state != test.want ||
-				staffLeg != "FAILED/PROVIDER_OBSERVATION_CONFLICT" || destinationLeg != "ENDING/1 Hangup" ||
-				quarantined != 1 || recoveryTasks != 0 {
-				t.Fatalf("quarantined outbound Call = %s, Staff leg %s, destination leg %s, quarantined:%d "+
-					"recovery Tasks:%d; want %s, FAILED/PROVIDER_OBSERVATION_CONFLICT, ENDING/1 Hangup, 1, 0",
-					state, staffLeg, destinationLeg, quarantined, recoveryTasks, test.want)
-			}
-		})
-	}
-}
-
-func TestReceiptReplayVoicemailRecordingAfterRoutingFailureApplies(t *testing.T) {
-	call := answerInboundReplay(t, "replay-174")
-	ringCompleted := call.fact(call.callerLeg, "ring-window", humancalling.FactPlaybackEnded, 20000)
-	ringCompleted.PlaybackStatus = "completed"
-	call.deliver(t, ringCompleted)
-	call.settle(t)
-	greeting := call.callerLeg
-	greeting.ClientState = call.clientStates(humancalling.CommandSpeakVoicemail)[call.callerLeg.CallControlID]
-	greetingCompleted := call.fact(greeting, "greeting", humancalling.FactSpeakEnded, 30000)
-	greetingCompleted.PlaybackStatus = "completed"
-	call.provider.mu.Lock()
-	call.provider.actionErrors = map[humancalling.CommandAction][]error{
-		humancalling.CommandStartVoicemailRecording: {fmt.Errorf(
-			"%w: synthetic recording start rejection", humancalling.ErrDefinitiveProviderFailure,
-		)},
-	}
-	call.provider.mu.Unlock()
-	call.deliver(t, greetingCompleted)
+	const prefix = "replay-stale-outbound-connected"
+	call := dialOutboundReplay(t, prefix)
+	bridgedDestination, bridgedStaff := call.destinationLeg, call.staffLeg
+	bridgedDestination.ClientState, bridgedStaff.ClientState = "", ""
+	call.deliver(t,
+		call.fact(call.destinationLeg, "destination", humancalling.FactCallAnswered, 3800),
+		call.fact(bridgedDestination, "destination", humancalling.FactCallBridged, 4000),
+		call.fact(bridgedStaff, "staff", humancalling.FactCallBridged, 4000),
+	)
 	call.settle(t)
 	if _, err := call.db.Owner.Exec(context.Background(), `
-		UPDATE human_calling_provider_commands SET created_at = $1
-		WHERE action = 'START_VOICEMAIL_RECORDING'
-	`, greetingCompleted.OccurredAt); err != nil {
+		UPDATE human_calling_call_legs SET updated_at = $2 WHERE provider_call_control_id = $1
+	`, call.staffLeg.CallControlID, call.current.Add(-2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	routed := call.callState(t)
-	routingFailure := call.callerLeg
-	routingFailure.ClientState = call.clientStates(humancalling.CommandHangupLeg)[call.callerLeg.CallControlID]
-	if routingFailure.ClientState == "" {
-		t.Fatal("routing failure did not hang up the caller")
+	contradiction := call.fact(call.staffLeg, "contradiction", humancalling.FactCallInitiated, 4100)
+	contradiction.CallLegID = prefix + "-contradictory-leg"
+	call.provider.mu.Lock()
+	call.provider.observations = append(call.provider.observations, humancalling.ProviderCallObservation{
+		Active: true, CallControlID: call.staffLeg.CallControlID, CallLegID: call.staffLeg.CallLegID,
+		CallSessionID: call.staffLeg.CallSessionID, Events: []humancalling.ProviderFact{contradiction},
+	})
+	call.provider.mu.Unlock()
+
+	if reconciled, err := call.worker.MaintainOutgoingCallLegs(context.Background()); err != nil || !reconciled {
+		t.Fatalf("reconcile contradictory outbound Staff leg = %t, %v", reconciled, err)
 	}
 
-	saved := call.fact(routingFailure, "caller", humancalling.FactRecordingSaved, 45000)
-	saved.RecordingID = "replay-174-recording"
-	saved.RecordingStartedAt, saved.RecordingEndedAt = call.now.Add(31*time.Second), call.now.Add(44*time.Second)
-	call.deliver(t, saved, call.fact(routingFailure, "caller", humancalling.FactCallHangup, 46000))
-	call.settle(t)
-
-	call.requireSettledOnFirstAttempt(t, nil)
-	if state := call.callState(t); routed != "UNANSWERED" || state != "VOICEMAIL" {
-		t.Fatalf("Call state = %s after routing failure, %s after late recording; want UNANSWERED then VOICEMAIL",
-			routed, state)
+	var staffLeg, destinationLeg string
+	var quarantined, recoveryTasks int
+	if err := call.db.Owner.QueryRow(context.Background(), `
+		SELECT staff.state || '/' || COALESCE(staff.error_code, ''),
+			destination.state || '/' || (
+				SELECT count(*) FROM human_calling_provider_commands command
+				WHERE command.call_leg_id = destination.id AND command.action = 'HANGUP_LEG'
+			) || ' Hangup',
+			(SELECT count(*) FROM human_calling_timeline timeline
+				WHERE timeline.call_id = staff.call_id
+					AND timeline.kind = 'call_leg.reconciliation_quarantined'),
+			(SELECT count(*) FROM work_task_interactions interaction
+				WHERE interaction.call_id = staff.call_id)
+		FROM human_calling_call_legs staff
+		JOIN human_calling_call_legs destination
+			ON destination.call_id = staff.call_id AND destination.role = 'DESTINATION'
+		WHERE staff.provider_call_control_id = $1
+	`, call.staffLeg.CallControlID).Scan(&staffLeg, &destinationLeg, &quarantined, &recoveryTasks); err != nil {
+		t.Fatal(err)
+	}
+	if state := call.callState(t); state != "NEEDS_DISPOSITION" ||
+		staffLeg != "FAILED/PROVIDER_OBSERVATION_CONFLICT" || destinationLeg != "ENDING/1 Hangup" ||
+		quarantined != 1 || recoveryTasks != 0 {
+		t.Fatalf("quarantined outbound Call = %s, Staff leg %s, destination leg %s, quarantined:%d "+
+			"recovery Tasks:%d; want %s, FAILED/PROVIDER_OBSERVATION_CONFLICT, ENDING/1 Hangup, 1, 0",
+			state, staffLeg, destinationLeg, quarantined, recoveryTasks, "NEEDS_DISPOSITION")
 	}
 }

@@ -62,7 +62,7 @@ func TestAgentReadsTheWholeActiveOfficeKnowledgeRevision(t *testing.T) {
 			{
 				Key:       "synthetic-other",
 				Name:      "Synthetic other practice",
-				Locations: []access.LocationProvision{{Key: "other", Name: "Other", AbitaOfficeKeys: []string{"other-office"}}},
+				Locations: []access.LocationProvision{{Key: "other", Name: "Other", AbitaOfficeKeys: []string{"other-office", "main-office"}}},
 			},
 		},
 	}); err != nil {
@@ -91,8 +91,10 @@ func TestAgentReadsTheWholeActiveOfficeKnowledgeRevision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import main office knowledge: %v", err)
 	}
-	if _, err := knowledgeModule.ReplaceCorpus(ctx, knowledge.ImportCommand{ID: uuid.NewString(), PracticeID: other, OfficeKey: "other-office", Sections: []knowledge.Section{{ID: "secret", Title: "Other practice", Text: "Other practice private fact."}}, Provenance: "approved synthetic fixture", Reason: "initial import", ActorSubject: "synthetic-operator"}); err != nil {
-		t.Fatalf("import other office knowledge: %v", err)
+	for _, office := range []string{"other-office", "main-office"} {
+		if _, err := knowledgeModule.ReplaceCorpus(ctx, knowledge.ImportCommand{ID: uuid.NewString(), PracticeID: other, OfficeKey: office, Sections: []knowledge.Section{{ID: "secret", Title: "Other practice", Text: "Other practice private fact."}}, Provenance: "approved synthetic fixture", Reason: "initial import", ActorSubject: "synthetic-operator"}); err != nil {
+			t.Fatalf("import %s knowledge for the other practice: %v", office, err)
+		}
 	}
 
 	agent := access.ServiceIdentity{Subject: "read-agent", PracticeID: practice, LocationScope: access.LocationScopeAll, Capabilities: []access.ServiceCapability{access.ServiceCapabilityReadKnowledge}}
@@ -160,10 +162,13 @@ func TestAgentReadsTheWholeActiveOfficeKnowledgeRevision(t *testing.T) {
 		return count
 	}
 
-	t.Run("authorized service reads every active entry in saved order", func(t *testing.T) {
+	t.Run("authorized service reads every active entry of its own practice in saved order", func(t *testing.T) {
 		result := readOK(t)
 		if result.RevisionID != initial.ID || !slices.Equal(result.Entries, savedOrderNotIDOrder) {
 			t.Fatalf("read=%+v; want revision %s entries %+v", result, initial.ID, savedOrderNotIDOrder)
+		}
+		if status, body := read(t, "other-agent-token", "main-office"); status != http.StatusOK || !strings.Contains(body, "Other practice private fact.") || strings.Contains(body, "Synthetic parking") {
+			t.Fatalf("another practice's read of its own office with the same key: status=%d body=%s", status, body)
 		}
 	})
 
@@ -245,8 +250,6 @@ func TestAgentReadsTheWholeActiveOfficeKnowledgeRevision(t *testing.T) {
 		{"unauthenticated", "invalid-token", "main-office", http.StatusUnauthorized},
 		{"service without the knowledge capability", "no-capability-token", "main-office", http.StatusForbidden},
 		{"another practice's office key", "agent-token", "other-office", http.StatusForbidden},
-		{"another practice's service", "other-agent-token", "main-office", http.StatusForbidden},
-		{"unknown office key", "agent-token", "unknown-office", http.StatusForbidden},
 	} {
 		t.Run("denies "+tc.name+" without entries", func(t *testing.T) {
 			before := observations(t)

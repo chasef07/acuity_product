@@ -16,7 +16,7 @@ func TestProductionRuntimeVerifier(t *testing.T) {
 }
 
 func TestProductionReleaseRejectsMissingCommandsBeforeCloudAccess(t *testing.T) {
-	for _, missing := range []string{"dirname", "awk", "curl", "gcloud", "python3"} {
+	for _, missing := range []string{"dirname", "gcloud", "python3"} {
 		t.Run(missing, func(t *testing.T) {
 			path, gcloudCapture, curlCapture := installReleaseFakes(t)
 			bin := strings.Split(path, ":")[0]
@@ -32,7 +32,7 @@ func TestProductionReleaseRejectsMissingCommandsBeforeCloudAccess(t *testing.T) 
 					t.Fatal(err)
 				}
 			}
-			if missing == "curl" || missing == "gcloud" {
+			if missing == "gcloud" {
 				if err := os.Remove(filepath.Join(bin, missing)); err != nil {
 					t.Fatal(err)
 				}

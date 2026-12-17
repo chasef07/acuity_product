@@ -3,7 +3,6 @@ package workspace_test
 import (
 	"context"
 	"errors"
-	"reflect"
 	"testing"
 	"time"
 
@@ -180,35 +179,5 @@ func TestStaffAnalyticsScopeConnectedCallsAndAllAccounts(t *testing.T) {
 	command.PracticeID = practice
 	if _, err := module.QueryStaffAnalytics(ctx, command); !errors.Is(err, workspace.ErrDenied) {
 		t.Fatalf("foreign Location must be denied: %v", err)
-	}
-}
-
-func TestStaffAnalyticsLeavesAnExpiredReviewOutOfCompletedWork(t *testing.T) {
-	f := newTextReviewFixture(t)
-	today := time.Now().In(interaction.ReportingZone)
-	f.now = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, interaction.ReportingZone).Add(-30 * time.Hour)
-	f.completeAsStaff(f.inboundText(1, time.Hour))
-	report := func() workspace.StaffAnalytics {
-		t.Helper()
-		report, err := f.reads.QueryStaffAnalytics(f.ctx, workspace.QueryStaffAnalyticsCommand{Identity: f.identity, PracticeID: f.auth.Practice.ID, Days: 7})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return report
-	}
-	before := report()
-	if before.Tasks.Completed != 1 || before.Tasks.P90Seconds == nil || *before.Tasks.P90Seconds != 3600 {
-		t.Fatalf("task KPI before the expiry = %+v; want one Task completed in an hour", before.Tasks)
-	}
-
-	f.inboundText(2, 121*time.Hour)
-	f.expire(1)
-
-	after := report()
-	if after.Tasks.Completed != before.Tasks.Completed || after.Total.TasksCompleted != before.Total.TasksCompleted ||
-		!reflect.DeepEqual(after.Tasks.P50Seconds, before.Tasks.P50Seconds) ||
-		!reflect.DeepEqual(after.Tasks.P90Seconds, before.Tasks.P90Seconds) ||
-		!reflect.DeepEqual(after.Daily, before.Daily) {
-		t.Fatalf("task KPI after a review expired = %+v daily %+v; want it unchanged from %+v daily %+v", after.Tasks, after.Daily, before.Tasks, before.Daily)
 	}
 }

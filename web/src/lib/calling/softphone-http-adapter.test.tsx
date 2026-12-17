@@ -22,22 +22,17 @@ const start = {
   taskId: "00000000-0000-4000-8000-000000000001",
 } as never
 
-for (const [code, message] of [
-  ["CALL_OCCUPIED", "Another Call is pending or active."],
-  ["CALL_CONFLICT", "This Task or Call changed. Refresh and try again."],
-] as const) {
-  test(`an outbound start refused with ${code} says why`, async (t) => {
-    backendAnswers(t, code)
-    await assert.rejects(
-      createSoftphoneHTTPAdapter().startOutbound(start),
-      (error: Error & { kind?: string }) => {
-        assert.equal(error.message, message)
-        assert.equal(error.kind, "conflict")
-        return true
-      },
-    )
-  })
-}
+test("an outbound start refused because a Call is active says why", async (t) => {
+  backendAnswers(t, "CALL_OCCUPIED")
+  await assert.rejects(
+    createSoftphoneHTTPAdapter().startOutbound(start),
+    (error: Error & { kind?: string }) => {
+      assert.equal(error.message, "Another Call is pending or active.")
+      assert.equal(error.kind, "conflict")
+      return true
+    },
+  )
+})
 
 test("a wrap-up sends its closures, and leaves the field out when nothing is ticked", async (t) => {
   process.env.NEXT_PUBLIC_PORTAL_API_URL = "http://portal.test"

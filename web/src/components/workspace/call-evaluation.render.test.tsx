@@ -136,14 +136,6 @@ test("scorecard highlights exactly the checks the backend reading flags, not its
   assert.doesNotMatch(unread, />Needs review</)
 })
 
-for (const [version, checks] of [["typesafe-scorecard-v1", allChecks], ["typesafe-scorecard-v2", allChecks], ["typesafe-scorecard-v3", allChecks], ["typesafe-scorecard-v4", v4Checks], ["typesafe-scorecard-v5", v5Checks]] as const) test(`${version} detail shows the backend's flagged checks`, () => {
-  const results = Object.fromEntries(checks.map((name) => [name, { answers: { [name]: { type: "noul", noul: name === "conversation_responsive" ? 0.3 : 0.85 } } }]))
-  const html = renderToStaticMarkup(<CallEvaluation legacyScorecard={legacyChecks([...checks], ["conversation_responsive"])} evaluation={{ ...scorecard, evaluatorVersion: version, results }} />)
-  assert.equal(html.match(/ \/ 1<\/dd>/g)?.length, checks.length)
-  assert.match(html, /Conversation responsive<\/dt><dd class="[^"]*text-destructive">0.30 \/ 1<\/dd><\/div><dd class="mt-1 text-destructive">Needs review/)
-  assert.equal(html.match(/>Needs review</g)?.length, 1)
-})
-
 test("v3 renders the new scorecard contract and preserves review alerts", () => {
   const html = renderToStaticMarkup(<CallEvaluation legacyScorecard={flaggedResponsive} evaluation={{
     ...scorecardV2, evaluatorVersion: "typesafe-scorecard-v3",
@@ -196,7 +188,7 @@ test("v5 omits the request-understood judge and keeps active review alerts and h
   }
 })
 
-for (const version of ["typesafe-scorecard-v6", "typesafe-scorecard-v7"]) test(`jury scorecard ${version} shows the backend verdict, each juror's vote, quorum failures and sentiment`, () => {
+test("a jury scorecard shows the backend verdict, each juror's vote, quorum failures and sentiment", () => {
   const question = (key: string, prompt: string, failure: boolean) => ({ key, code: "", label: "", prompt, source: "judge" as const, question: "", yes: "", no: "", failure })
   const questions = [question("booking_requested", "Did the caller ask to book?", false), question("need_understood", "Did the agent understand every request?", true), question("clear_and_responsive", "Was the call clear and responsive?", true)]
   const scorecard = [
@@ -205,7 +197,7 @@ for (const version of ["typesafe-scorecard-v6", "typesafe-scorecard-v7"]) test(`
     { question: "clear_and_responsive", code: "H4", prompt: "", answer: "no" as const },
   ]
   const html = renderToStaticMarkup(<CallEvaluation questions={questions} verdicts={scorecard} evaluation={{
-    evaluator: "jury", evaluatorVersion: version, jurors: ["typesafe-ai/jev", "liquid/d1"], evaluatedAt: "2026-10-07T12:00:00Z", status: "incomplete",
+    evaluator: "jury", evaluatorVersion: "typesafe-scorecard-v7", jurors: ["typesafe-ai/jev", "liquid/d1"], evaluatedAt: "2026-10-07T12:00:00Z", status: "incomplete",
     results: {
       booking_requested: { verdict: false, probability: 0.1, votes: { "typesafe-ai/jev": 0.1, "liquid/d1": 0.1 }, errors: {} },
       need_understood: { verdict: true, probability: 0.3, votes: { "typesafe-ai/jev": 0.45, "liquid/d1": 0.15 }, errors: {} },
@@ -225,14 +217,16 @@ for (const version of ["typesafe-scorecard-v6", "typesafe-scorecard-v7"]) test(`
   assert.match(html, /Negative · 1.2 \/ 4/)
 })
 
-for (const version of juryScorecardVersions) test(`${version} renders the jury scorecard`, () => {
-  const html = renderToStaticMarkup(<CallEvaluation evaluation={{ evaluator: "jury", evaluatorVersion: version, jurors: ["model/a"], status: "complete", results: {} }} />)
-  assert.match(html, /Jury: a\. The verdict is the majority/)
-  assert.match(html, /Caller sentiment/)
-  assert.doesNotMatch(html, /shown as recorded/)
+test("every jury scorecard version renders as a jury scorecard", () => {
+  for (const version of juryScorecardVersions) {
+    const html = renderToStaticMarkup(<CallEvaluation evaluation={{ evaluator: "jury", evaluatorVersion: version, jurors: ["model/a"], status: "complete", results: {} }} />)
+    assert.match(html, /Jury: a\. The verdict is the majority/, version)
+    assert.match(html, /Caller sentiment/, version)
+    assert.doesNotMatch(html, /shown as recorded/, version)
+  }
 })
 
-for (const version of ["typesafe-scorecard-v8", "typesafe-scorecard-v9", "typesafe-scorecard-v10", "typesafe-scorecard-v11", "typesafe-scorecard-v12"]) test(`${version} shows unknown knowledge separately from failures and missing sentiment as unavailable`, () => {
+for (const version of ["typesafe-scorecard-v8", "typesafe-scorecard-v12"]) test(`${version} shows unknown knowledge separately from failures and missing sentiment as unavailable`, () => {
  const question = (key: string, prompt: string) => ({ key, prompt, code: "", label: "", source: "judge" as const, question: "", yes: "", no: "", failure: true })
  const html = renderToStaticMarkup(<CallEvaluation questions={[question("knowledge_available", "Did returned knowledge contain the answer?"), question("transfer_policy_followed", "Was transfer policy followed?")]} verdicts={[{question: "transfer_policy_followed", code: "T1", prompt: "", answer: "no"}]} evaluation={{evaluatorVersion: version, evaluator:"jury", status:"complete", jurors:["a","b","c"], results:{knowledge_available:{status:"unknown",reason:"no_office_knowledge_result"}, transfer_policy_followed:{verdict:false, probability:0.2,votes:{a:0.1,b:0.2,c:0.3},errors:{}}}}} />)
  assert.match(html, /Was transfer policy followed\?<\/dt><dd class="shrink-0 font-medium text-destructive">Failed/)
@@ -263,7 +257,7 @@ test("the intent/outcome flow cannot hide an expected missing check or turn a re
   assert.match(passed, /All applicable checks passed/)
 })
 
-for (const score of [0, 1.5, 2, 4]) test(`v8 displays numeric sentiment ${score} independently of failure checks`, () => {
+for (const score of [0, 1.5]) test(`v8 displays numeric sentiment ${score} independently of failure checks`, () => {
   const html = renderToStaticMarkup(<CallEvaluation evaluation={{
     evaluatorVersion: "typesafe-scorecard-v8", status: "complete", jurors: ["model/a", "model/b", "model/c"],
     results: { expressed_sentiment: { score, votes: { "model/a": score, "model/b": score }, errors: { "model/c": "TimeoutError" } } },
@@ -275,13 +269,15 @@ for (const score of [0, 1.5, 2, 4]) test(`v8 displays numeric sentiment ${score}
   assert.doesNotMatch(html, /failed check|>Failed<|>No quorum<|a: .*%/)
 })
 
-for (const score of [undefined, null, "2", -1, 5, NaN, Infinity]) test(`v8 sentiment rejects invalid score ${String(score)}`, () => {
-  const html = renderToStaticMarkup(<CallEvaluation evaluation={{
-    evaluatorVersion: "typesafe-scorecard-v8", status: "complete", results: { expressed_sentiment: { score } },
-  }} />)
-  assert.match(html, /Caller sentiment<\/dt><dd[^>]*>Unavailable/)
-  assert.match(html, /No valid score was recorded/)
-  assert.doesNotMatch(html, /Neutral or mixed/)
+test("v8 sentiment rejects a missing, mistyped, or out-of-range score", () => {
+  for (const score of [undefined, null, "2", -1, 5, NaN, Infinity]) {
+    const html = renderToStaticMarkup(<CallEvaluation evaluation={{
+      evaluatorVersion: "typesafe-scorecard-v8", status: "complete", results: { expressed_sentiment: { score } },
+    }} />)
+    assert.match(html, /Caller sentiment<\/dt><dd[^>]*>Unavailable/, String(score))
+    assert.match(html, /No valid score was recorded/, String(score))
+    assert.doesNotMatch(html, /Neutral or mixed/, String(score))
+  }
 })
 
 test("v8 sentiment no quorum overrides a stale score and shows retained votes and failures", () => {

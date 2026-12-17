@@ -95,6 +95,11 @@ func TestLoadConfigKeepsRuntimeRolesAndDatabasePoolsExplicit(t *testing.T) {
 	if config.Middleware != (MiddlewareConfig{}) {
 		t.Fatalf("unset middleware config = %#v", config.Middleware)
 	}
+	malformedKey := clone(base)
+	malformedKey["HUMAN_CALLING_HANDOFF_TOKEN_KEY"] = "too-short"
+	if _, err := LoadConfig(func(name string) string { return malformedKey[name] }); err == nil {
+		t.Fatal("expected malformed handoff token key to fail closed")
+	}
 	withMiddleware := clone(base)
 	withMiddleware["MIDDLEWARE_BASE_URL"] = "https://middleware.example"
 	if _, err := LoadConfig(func(name string) string { return withMiddleware[name] }); err == nil {
@@ -168,34 +173,6 @@ func TestLoadConfigKeepsRuntimeRolesAndDatabasePoolsExplicit(t *testing.T) {
 				len(loaded.HumanCalling.HandoffTokenKey) != 32) {
 			t.Fatalf("worker handoff projection config = %#v", loaded.HumanCalling)
 		}
-	}
-}
-
-func TestLoadConfigRejectsMalformedHumanCallingKeys(t *testing.T) {
-	base := map[string]string{
-		"ACUITY_RUNTIME_ROLE":                 "portal-api",
-		"DATABASE_URL":                        "postgres://database.example/acuity",
-		"DATABASE_POOL_MAX":                   "4",
-		"DATABASE_ACQUIRE_TIMEOUT_MS":         "1500",
-		"HTTP_PORT":                           "8080",
-		"BROWSER_ORIGIN":                      "https://portal.example",
-		"BETTER_AUTH_JWKS_URL":                "https://portal.example/api/auth/jwks",
-		"BETTER_AUTH_ISSUER":                  "https://portal.example",
-		"PORTAL_API_AUDIENCE":                 "https://api.example",
-		"HUMAN_CALLING_SIP_DOMAIN":            "synthetic.sip.telnyx.com",
-		"HUMAN_CALLING_STAFF_SIP_DOMAIN":      "sip.telnyx.com",
-		"HUMAN_CALLING_HANDOFF_TOKEN_KEY":     "too-short",
-		"ABITA_EYE_GROUP_SERVICE_TOKEN":       "synthetic-production-token",
-		"ABITA_EYE_GROUP_SERVICE_SUBJECT":     "abita-eye-group",
-		"ABITA_EYE_GROUP_SERVICE_PRACTICE_ID": "00000000-0000-0000-0000-000000000002",
-		"TELNYX_API_KEY":                      "KEY_synthetic",
-		"TELNYX_CALL_CONTROL_ID":              "call-control-synthetic",
-		"TELNYX_CREDENTIAL_CONNECTION_ID":     "credential-connection-synthetic",
-		"TELNYX_FROM_NUMBER":                  "+15555550100",
-		"TELNYX_RINGBACK_URL":                 "https://assets.example/ringback.wav",
-	}
-	if _, err := LoadConfig(func(name string) string { return base[name] }); err == nil {
-		t.Fatal("expected malformed handoff token key to fail closed")
 	}
 }
 

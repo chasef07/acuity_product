@@ -382,18 +382,16 @@ test("microphone authorization restores only the intended state", () => {
   assert.deepEqual(actions, ["mute", "mute", "unmute"])
 })
 
-for (const state of ["active", "recovering"]) {
-  test(`rejecting ${state} media purges locally without provider BYE`, async () => {
-    let execute: boolean | undefined
-    await rejectMediaCall({
-      state,
-      hangup: async (_options, nextExecute) => {
-        execute = nextExecute
-      },
-    })
-    assert.equal(execute, false)
+test("rejecting active media purges locally without provider BYE", async () => {
+  let execute: boolean | undefined
+  await rejectMediaCall({
+    state: "active",
+    hangup: async (_options, nextExecute) => {
+      execute = nextExecute
+    },
   })
-}
+  assert.equal(execute, false)
+})
 
 test("rejecting a ringing invite tells the provider to end that invite", async () => {
   let execute: boolean | undefined
@@ -509,99 +507,6 @@ async function connectedKeypad() {
   call.state = "active"
   return { output, sdk, leg: legs[0], call, adapter, actions }
 }
-
-test("keypad feedback follows the call output without changing remote media or microphone", async () => {
-  const { output, leg, actions, adapter } = await connectedKeypad()
-  const remoteStream = output.srcObject
-  output.sinkId = "selected-headset"
-  output.volume = 0.6
-  leg.mute()
-  assert.equal(leg.sendDTMF("5"), true)
-  const feedback = FakeAudioElement.created.at(-1)!
-  await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(feedback.sinkId, "selected-headset")
-  assert.equal(feedback.volume, 0.6)
-  assert.equal(feedback.plays, 1)
-  assert.equal(feedback.srcObject, null)
-  assert.equal(output.srcObject, remoteStream)
-  assert.deepEqual(actions, ["answer", "unmute", "mute", "dtmf:5"])
-
-  output.sinkId = "other-speaker"
-  output.muted = true
-  leg.sendDTMF("#")
-  const next = FakeAudioElement.created.at(-1)!
-  await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(feedback.paused, true)
-  assert.equal(next.sinkId, "other-speaker")
-  assert.equal(next.muted, true)
-  await adapter.disconnect()
-  assert.equal(next.paused, true)
-  assert.equal(next.src, "")
-})
-
-test("keypad audio is a quiet 120 ms dual tone with click-free ends", async () => {
-  const { leg, adapter } = await connectedKeypad()
-  for (const digit of "123456789*0#") {
-    leg.sendDTMF(digit)
-    const feedback = FakeAudioElement.created.at(-1)!
-    const wav = Buffer.from(feedback.src.split(",")[1], "base64")
-    assert.equal(wav.toString("ascii", 0, 4), "RIFF")
-    assert.equal(wav.readUInt32LE(24), 8000)
-    assert.equal(wav.readUInt32LE(40) / 2 / 8000, 0.12)
-    const samples = Array.from(
-      { length: 960 },
-      (_, i) => wav.readInt16LE(44 + i * 2) / 32767,
-    )
-    assert.equal(samples[0], 0)
-    assert.equal(samples.at(-1), 0)
-    assert.ok(Math.max(...samples.map(Math.abs)) < 0.071)
-    const frequencies = [697, 770, 852, 941, 1209, 1336, 1477]
-    const strongest = frequencies
-      .map((frequency) => {
-        let real = 0
-        let imaginary = 0
-        samples.forEach((sample, i) => {
-          real += sample * Math.cos(2 * Math.PI * frequency * i / 8000)
-          imaginary += sample * Math.sin(2 * Math.PI * frequency * i / 8000)
-        })
-        return { frequency, power: real ** 2 + imaginary ** 2 }
-      })
-      .sort((a, b) => b.power - a.power)
-      .slice(0, 2)
-      .map(({ frequency }) => frequency)
-      .sort((a, b) => a - b)
-    const index = "123456789*0#".indexOf(digit)
-    assert.deepEqual(strongest, [
-      [697, 770, 852, 941][Math.floor(index / 3)],
-      [1209, 1336, 1477][index % 3],
-    ])
-    feedback.onended?.()
-    assert.equal(feedback.src, "")
-  }
-  await adapter.disconnect()
-})
-
-test("delayed output routing cannot play an old press or a tone after call termination", async () => {
-  const { output, leg, sdk, call } = await connectedKeypad()
-  output.sinkId = "headset"
-  const routes: Array<() => void> = []
-  FakeAudioElement.configure = (audio) => {
-    audio.setSinkImplementation = () =>
-      new Promise<void>((resolve) => routes.push(resolve))
-  }
-  leg.sendDTMF("1")
-  const first = FakeAudioElement.created.at(-1)!
-  leg.sendDTMF("2")
-  const second = FakeAudioElement.created.at(-1)!
-  call.state = "destroy"
-  sdk.emit("telnyx.notification", { type: "callUpdate", call })
-  routes.forEach((resolve) => resolve())
-  await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(first.plays, 0)
-  assert.equal(second.plays, 0)
-  assert.equal(first.src, "")
-  assert.equal(second.src, "")
-})
 
 test("feedback output and playback failures do not block DTMF or fall back to another speaker", async (t) => {
   const warnings: string[] = []

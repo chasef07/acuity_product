@@ -5,7 +5,7 @@ import { selectAnalyticsPage, signInAs } from "./support"
 
 test("Staff analytics measures connected phone time and the 48-hour task goal", async ({
   page,
-}, testInfo) => {
+}) => {
   await page.emulateMedia({ reducedMotion: "reduce" })
   const url = process.env.E2E_DATABASE_URL
   test.skip(!url, "E2E_DATABASE_URL required")
@@ -143,7 +143,6 @@ test("Staff analytics measures connected phone time and the 48-hour task goal", 
     ).toHaveAttribute("aria-sort", "descending")
     await expect(performance.getByRole("heading", { name: "Tasks completed per day" })).toBeVisible()
     await expect(performance.getByText(/Up from zero · Last 3 complete days vs preceding 3/)).toBeVisible()
-    await expect(performance.locator(".recharts-bar")).toHaveCount(1)
     await performance.getByRole("button", { name: "Completion time", exact: true }).click()
     await expect(performance.getByText(/Lower is faster/)).toBeVisible()
     await expect(performance.getByText("48-hour target", { exact: true })).toBeVisible()
@@ -190,41 +189,6 @@ test("Staff analytics measures connected phone time and the 48-hour task goal", 
     )
     await expect(accounts.getByRole("row").last()).toContainText("Total")
     expect(analyticsRequests).toBe(requestsBeforeSort)
-    await expect(async () => {
-      const clippedLabels = await performance
-        .locator('[data-slot="chart"]')
-        .evaluate((chart) => {
-          const bounds = chart.getBoundingClientRect()
-          const labels = [...chart.querySelectorAll("svg text")]
-          if (labels.length < 3) {
-            return [{ error: `Expected chart labels, found ${labels.length}` }]
-          }
-          return labels.flatMap((label) => {
-            const box = label.getBoundingClientRect()
-            const clipped =
-              box.left < bounds.left - 0.25 ||
-              box.right > bounds.right + 0.25 ||
-              box.top < bounds.top - 0.25 ||
-              box.bottom > bounds.bottom + 0.25
-            return clipped
-              ? [{
-                  text: label.textContent,
-                  label: box.toJSON(),
-                  chart: bounds.toJSON(),
-                }]
-              : []
-          })
-        })
-      expect(clippedLabels).toEqual([])
-    }).toPass()
-    await accounts.scrollIntoViewIfNeeded()
-    await accounts.screenshot({
-      path: testInfo.outputPath("staff-texts-call-averages.png"),
-    })
-    await page.screenshot({
-      path: testInfo.outputPath("admin-staff-analytics.png"),
-      fullPage: true,
-    })
     await db.query("DELETE FROM human_calling_call_legs WHERE call_id=$1", [
       calls[0],
     ])

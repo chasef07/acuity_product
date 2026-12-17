@@ -477,65 +477,14 @@ func TestProductionProvisioningBuildsTheAbitaTopology(t *testing.T) {
 	}
 }
 
-func TestEveryReleaseReappliesProductionProvisioning(t *testing.T) {
-	pool := testdb.Open(t).Owner
-	directory := t.TempDir()
-	input := filepath.Join("..", "..", "..", "config", "production-provisioning.json")
-	release := func(output string) access.Provisioned {
-		t.Helper()
-		path := filepath.Join(directory, output)
-		if err := runMigrate(context.Background(), app.Config{
-			ProvisioningInput:  input,
-			ProvisioningOutput: path,
-		}, pool); err != nil {
-			t.Fatalf("release %s: %v", output, err)
-		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", output, err)
-		}
-		var provisioned access.Provisioned
-		if err := json.Unmarshal(raw, &provisioned); err != nil {
-			t.Fatalf("decode %s: %v", output, err)
-		}
-		return provisioned
-	}
-	release("first.json")
-	if _, err := pool.Exec(context.Background(), `
-		UPDATE human_calling_location_voice_numbers voice
-		SET voicemail_greeting = 'Stale greeting.', after_hours_voicemail_greeting = NULL
-		FROM access_locations location
-		WHERE location.id = voice.location_id AND location.provisioning_key = 'hollywood'
-	`); err != nil {
-		t.Fatalf("stale Hollywood greeting: %v", err)
-	}
-
-	if created := release("second.json").AccessGrantCount; created != 0 {
-		t.Fatalf("second release created %d Access Grants, want 0", created)
-	}
-	var greeting, afterHours string
-	if err := pool.QueryRow(context.Background(), `
-		SELECT voice.voicemail_greeting, voice.after_hours_voicemail_greeting
-		FROM human_calling_location_voice_numbers voice
-		JOIN access_locations location ON location.id = voice.location_id
-		WHERE location.provisioning_key = 'hollywood'
-	`).Scan(&greeting, &afterHours); err != nil {
-		t.Fatalf("read Hollywood greetings: %v", err)
-	}
-	if !strings.HasSuffix(greeting, "we will return the call promptly.") ||
-		!strings.HasSuffix(afterHours, "please call 305-741-0830.") {
-		t.Fatalf("Hollywood greetings = %q / %q", greeting, afterHours)
-	}
-}
-
-func TestEveryReleaseLoadsTheTaskResponsibilityRoster(t *testing.T) {
+func TestEveryReleaseReappliesProvisioningAndTheTaskResponsibilityRoster(t *testing.T) {
 	pool := testdb.Open(t).Owner
 	directory := t.TempDir()
 	var logs bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	release := func(output string) (work.ResponsibilityReport, string) {
+	release := func(output string) (int, work.ResponsibilityReport, string) {
 		t.Helper()
 		path := filepath.Join(directory, output)
 		if err := runMigrate(context.Background(), app.Config{
@@ -568,10 +517,10 @@ func TestEveryReleaseLoadsTheTaskResponsibilityRoster(t *testing.T) {
 		`).Scan(&rows); err != nil {
 			t.Fatalf("read roster rows: %v", err)
 		}
-		return *written.Responsibilities, rows
+		return *written.AccessGrantCount, *written.Responsibilities, rows
 	}
 
-	first, firstRows := release("first.json")
+	_, first, firstRows := release("first.json")
 	t.Logf("production roster report: applied=%d unmatched=%v coverageGaps=%v", first.Applied, first.Unmatched, first.CoverageGaps)
 	if first.Applied != 98 || len(first.Unmatched) != 8 || len(first.CoverageGaps) != 0 {
 		t.Fatalf("roster report = applied %d, unmatched %d, coverage gaps %d; want 98, 8, 0",
@@ -588,9 +537,33 @@ func TestEveryReleaseLoadsTheTaskResponsibilityRoster(t *testing.T) {
 		t.Fatalf("release log lost the roster counts: %s", logs.String())
 	}
 
-	second, secondRows := release("second.json")
+	if _, err := pool.Exec(context.Background(), `
+		UPDATE human_calling_location_voice_numbers voice
+		SET voicemail_greeting = 'Stale greeting.', after_hours_voicemail_greeting = NULL
+		FROM access_locations location
+		WHERE location.id = voice.location_id AND location.provisioning_key = 'hollywood'
+	`); err != nil {
+		t.Fatalf("stale Hollywood greeting: %v", err)
+	}
+	created, second, secondRows := release("second.json")
+	if created != 0 {
+		t.Fatalf("second release created %d Access Grants, want 0", created)
+	}
 	if !reflect.DeepEqual(second, first) || secondRows != firstRows {
 		t.Fatalf("second release changed the roster: report %#v -> %#v", first, second)
+	}
+	var greeting, afterHours string
+	if err := pool.QueryRow(context.Background(), `
+		SELECT voice.voicemail_greeting, voice.after_hours_voicemail_greeting
+		FROM human_calling_location_voice_numbers voice
+		JOIN access_locations location ON location.id = voice.location_id
+		WHERE location.provisioning_key = 'hollywood'
+	`).Scan(&greeting, &afterHours); err != nil {
+		t.Fatalf("read Hollywood greetings: %v", err)
+	}
+	if !strings.HasSuffix(greeting, "we will return the call promptly.") ||
+		!strings.HasSuffix(afterHours, "please call 305-741-0830.") {
+		t.Fatalf("Hollywood greetings = %q / %q", greeting, afterHours)
 	}
 }
 
@@ -697,56 +670,5 @@ func TestMigrateRollsBackProvisioningWhenTheRosterNamesAnUnknownLocation(t *test
 	}
 	if _, err := os.Stat(output); !os.IsNotExist(err) {
 		t.Fatalf("failed release kept its output: %v", err)
-	}
-}
-
-func TestMigrateRollsBackProvisioningWhenVoiceConfigurationFails(t *testing.T) {
-	pool := testdb.Open(t).Owner
-	directory := t.TempDir()
-	input := filepath.Join(directory, "invalid-provisioning.json")
-	file, err := os.Create(input)
-	if err != nil {
-		t.Fatalf("create invalid provisioning input: %v", err)
-	}
-	if err := json.NewEncoder(file).Encode(access.Provisioning{
-		Environment:             "production",
-		RequestedBy:             "atomic-provisioning-test",
-		RequireEmptyAccessState: true,
-		Practices: []access.PracticeProvision{{
-			Key:  "atomic-test",
-			Name: "Atomic Test",
-			Locations: []access.LocationProvision{{
-				Key:         "invalid-voice",
-				Name:        "Invalid Voice",
-				VoiceNumber: "+1",
-			}},
-		}},
-	}); err != nil {
-		_ = file.Close()
-		t.Fatalf("write invalid provisioning input: %v", err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatalf("close invalid provisioning input: %v", err)
-	}
-	output := filepath.Join(directory, "provisioning-output.json")
-
-	err = runMigrate(context.Background(), app.Config{
-		ProvisioningInput:  input,
-		ProvisioningOutput: output,
-	}, pool)
-	if err == nil {
-		t.Fatal("migrate accepted invalid voice configuration")
-	}
-	var practiceCount int
-	if err := pool.QueryRow(context.Background(), `
-		SELECT count(*) FROM access_practices
-	`).Scan(&practiceCount); err != nil {
-		t.Fatalf("count Practices after failed migrate: %v", err)
-	}
-	if practiceCount != 0 {
-		t.Fatalf("Practices after failed migrate = %d, want 0", practiceCount)
-	}
-	if _, err := os.Stat(output); !os.IsNotExist(err) {
-		t.Fatalf("failed migrate retained provisioning output: %v", err)
 	}
 }

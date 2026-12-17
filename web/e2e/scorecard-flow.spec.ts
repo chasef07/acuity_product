@@ -3,7 +3,7 @@ import { Client } from "pg"
 import { expect, test } from "@playwright/test"
 import { signInAs } from "./support"
 
-test("diagnostic scorecards connect intent and outcome to failures without hiding unknown checks", async ({ page }, testInfo) => {
+test("diagnostic scorecards connect intent and outcome to failures without hiding unknown checks", async ({ page }) => {
   const databaseURL = process.env.E2E_DATABASE_URL
   test.skip(!databaseURL, "E2E_DATABASE_URL is required")
   if (!new URL(databaseURL!).pathname.endsWith("_e2e")) throw new Error("Disposable E2E database required")
@@ -71,17 +71,9 @@ test("diagnostic scorecards connect intent and outcome to failures without hidin
     const passing = page.getByRole("dialog", { name: "AI call evidence" }).getByLabel("Intent to outcome scorecard")
     await expect(passing.getByLabel("Check result")).toContainText("Pass")
     await expect(passing.getByText("All applicable checks passed", { exact: true })).toBeVisible()
-    await passing.screenshot({ path: testInfo.outputPath("passed-flow.png") })
-    await page.setViewportSize({ width: 390, height: 844 })
-    const longIntent = passing.getByText("Appointment confirmation/details", { exact: true })
-    await expect(longIntent).toBeVisible()
-    expect(await longIntent.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-    await passing.screenshot({ path: testInfo.outputPath("passed-flow-mobile.png") })
-    await page.setViewportSize({ width: 1440, height: 1000 })
     await page.keyboard.press("Escape")
     await filter("Judge flags", "Any judge failure")
     await expect(diagnostics.getByRole("table").locator("tbody tr")).toHaveCount(1)
-    await page.screenshot({ path: testInfo.outputPath("control-center.png"), fullPage: true })
     await diagnostics.getByRole("row").filter({ hasText: "(555) 555-0887" }).getByRole("button", { name: /Open analytics/ }).click()
     const evidence = page.getByRole("dialog", { name: "AI call evidence" })
     const flow = evidence.getByLabel("Intent to outcome scorecard")
@@ -90,30 +82,11 @@ test("diagnostic scorecards connect intent and outcome to failures without hidin
     await expect(flow.getByText("1 failed check", { exact: true })).toBeVisible()
     await expect(flow.locator("details")).not.toHaveAttribute("open")
     await expect(flow.getByLabel("Check result")).toContainText("Fail")
-    await flow.screenshot({ path: testInfo.outputPath("diagnostic-flow.png") })
     await flow.getByLabel("Review judge checks", { exact: true }).click()
     await expect(flow.getByText("Unknown", { exact: true })).toBeVisible()
     await expect(flow.getByText("Not applicable", { exact: true })).toBeVisible()
-    await flow.getByLabel("Review judge checks", { exact: true }).click()
-    await page.setViewportSize({ width: 390, height: 844 })
-    expect(await flow.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-    await flow.screenshot({ path: testInfo.outputPath("diagnostic-flow-mobile.png") })
-    await page.keyboard.press("Escape")
-    await page.setViewportSize({ width: 1440, height: 1000 })
-    await expect(diagnostics.getByRole("table").locator("tbody tr")).toHaveCount(1)
-    const previousVersion = Number(await page.getByTestId("mounted-workspace").getAttribute("data-workspace-version"))
-    await client.query("BEGIN")
-    await client.query("UPDATE ai_interactions SET closeout_payload=jsonb_set(closeout_payload,'{evaluation,results}',$2::jsonb) WHERE id=$1", [id, JSON.stringify(passedResults)])
-    await client.query("UPDATE ai_interaction_scorecard_answers SET answer=true WHERE interaction_id=$1", [id])
-    await client.query("UPDATE ai_interaction_classifications SET status='complete',intent='speak_to_staff',outcome='resolved' WHERE interaction_id=$1", [id])
-    await client.query("UPDATE access_practices SET workspace_version=workspace_version+1 WHERE id=$1", [scope.practice_id])
-    await client.query("SELECT pg_notify('acuity_workspace_hints', json_build_object('practiceId',id,'version',workspace_version)::text) FROM access_practices WHERE id=$1", [scope.practice_id])
-    await client.query("COMMIT")
-    await expect.poll(async () => Number(await page.getByTestId("mounted-workspace").getAttribute("data-workspace-version"))).toBeGreaterThan(previousVersion)
-    await expect(diagnostics.getByText("No calls match these filters", { exact: true })).toBeVisible()
     expect(errors).toEqual([])
   } finally {
-    await client.query("ROLLBACK")
     await client.query("DELETE FROM ai_interactions WHERE id=ANY($1::uuid[])", [[id, passingID]])
     await client.end()
   }

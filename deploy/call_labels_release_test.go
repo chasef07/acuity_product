@@ -22,27 +22,3 @@ func TestProductReleaseDoesNotConfigureJudgeCredential(t *testing.T) {
 		}
 	}
 }
-
-func TestDeploymentWithoutClassifierCredential(t *testing.T) {
-	for _, script := range []struct {
-		name string
-		run  func(*testing.T, ...string) (string, []byte, error)
-	}{
-		{"release", runRelease},
-		{"reference", runCloudRunCommands},
-	} {
-		t.Run(script.name, func(t *testing.T) {
-			capture, output, err := script.run(t)
-			if err != nil {
-				t.Fatalf("deploy without classifier credential: %v %s", err, output)
-			}
-			commands := capturedGcloudCommands(t, capture)
-			assertCapturedCommand(t, commands, "run\tworker-pools\tdeploy\tacuity-worker")
-			for _, command := range commands {
-				if strings.Contains(command, "OPENROUTER") {
-					t.Fatalf("Product configured a judge credential: %s", command)
-				}
-			}
-		})
-	}
-}

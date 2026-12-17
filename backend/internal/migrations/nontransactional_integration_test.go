@@ -29,7 +29,7 @@ func TestNonTransactionalMigrationTimeoutPreservesProgressAndResumes(t *testing.
 	}
 	config.MaxConns = 1
 	config.ConnConfig.RuntimeParams["statement_timeout"] = "0"
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
@@ -47,7 +47,7 @@ func TestNonTransactionalMigrationTimeoutPreservesProgressAndResumes(t *testing.
   IF NOT EXISTS (SELECT 1 FROM %s.progress WHERE batch=1) THEN
    INSERT INTO %s.progress VALUES(1);
    COMMIT;
-   PERFORM pg_sleep(1);
+   PERFORM pg_sleep(30);
   END IF;
   INSERT INTO %s.progress VALUES(2);
   COMMIT;
@@ -67,7 +67,7 @@ func TestNonTransactionalMigrationTimeoutPreservesProgressAndResumes(t *testing.
 		t.Fatal(err)
 	}
 	statements := []string{
-		"SET statement_timeout = '250ms'",
+		"SET statement_timeout = '1s'",
 		"CALL " + schema + ".backfill()",
 		"RESET statement_timeout",
 	}

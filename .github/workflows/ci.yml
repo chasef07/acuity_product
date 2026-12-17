@@ -15,6 +15,11 @@ permissions:
 
 jobs:
   verify:
+    # A release pull request only changes version files, and the push that merges it runs the full suite before anything ships.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      !startsWith(github.head_ref, 'release-please--')
     uses: ./.github/workflows/verify.yml
     with:
       release_sha: ${{ github.sha }}
