@@ -3050,6 +3050,7 @@ func messageResponse(message messaging.Message) (api.Message, error) {
 		CreatedAt:   message.CreatedAt,
 		UpdatedAt:   message.UpdatedAt,
 		Version:     message.Version,
+		Attachments: make([]api.MessageAttachment, 0, len(message.Attachments)),
 	}
 	if message.SafeFailureCode != "" {
 		response.SafeFailureCode = &message.SafeFailureCode
@@ -3081,12 +3082,12 @@ func messageResponse(message messaging.Message) (api.Message, error) {
 			response.CreatedBy.Email = &email
 		}
 	}
-	if message.Attachment != nil {
-		attachment, err := messageAttachmentResponse(*message.Attachment)
+	for _, attachment := range message.Attachments {
+		item, err := messageAttachmentResponse(attachment)
 		if err != nil {
 			return api.Message{}, err
 		}
-		response.Attachment = &attachment
+		response.Attachments = append(response.Attachments, item)
 	}
 	return response, nil
 }

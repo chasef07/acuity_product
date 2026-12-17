@@ -88,6 +88,11 @@ admission rejections with only these reason labels: `provider_identity`,
 on an already rejected leg do not increment it. These reasons diagnose admission
 without weakening its checks or equating receipt failures with failed Calls.
 
+`acuity_call_center_inbound_text_drop_count` counts patient texts that arrived
+but that staff cannot see. Reason `invalid` is an unusable sender, recipient, or
+provider Message ID; `unmatched` is a text to a number with no active office.
+The raw text stays in `messaging_provider_receipts` for recovery.
+
 ## Authenticated portal canary
 
 `run-portal-canary.mjs` performs the same safe critical-read journey as the
@@ -169,6 +174,7 @@ availability SLO:
 | Oldest receipt above 30 seconds | p99 over 10 minutes for 60 seconds |
 | Receipt depth above 64 for five minutes | p99 over 10 minutes for 5 minutes |
 | Any quarantined provider receipt | durable depth above zero in 60 seconds, until audited requeue |
+| Any dropped patient text | any in 60 seconds |
 | Dial command queue p95 above one second | p95 over 10 minutes for 60 seconds |
 | Rejected start ring-window command | any definitive rejection in 60 seconds |
 | Degraded caller audio after rejected stop ring-window | any definitive failure in 60 seconds |

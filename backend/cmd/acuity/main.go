@@ -369,6 +369,7 @@ func runWorker(
 			AttachmentStore:    attachmentStore,
 			MediaPublicBaseURL: config.Messaging.MediaPublicBaseURL,
 			MediaSigningKey:    config.Messaging.MediaSigningKey,
+			Observer:           observer,
 		},
 		nil,
 	)

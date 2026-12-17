@@ -187,7 +187,11 @@ const activityCallerEmail = `COALESCE(
 
 const taskColumns = work.TaskColumns + `,
         COALESCE(CASE WHEN ` + work.TaskIsTextReviewSQL + ` THEN (
-          SELECT COALESCE(NULLIF(message.body,''),'Attachment') FROM messaging_messages message
+          SELECT COALESCE(
+            NULLIF(message.body,''),
+            CASE WHEN EXISTS (SELECT 1 FROM messaging_attachments attachment WHERE attachment.message_id=message.id)
+              THEN 'Attachment' ELSE 'Empty text' END
+          ) FROM messaging_messages message
           WHERE message.thread_id=task.message_thread_id AND message.direction='INBOUND'
           ORDER BY message.created_at DESC,message.id DESC LIMIT 1
         ) END,''),

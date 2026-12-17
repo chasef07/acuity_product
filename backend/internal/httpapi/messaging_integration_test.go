@@ -556,8 +556,8 @@ func TestGeneratedHTTPMessagingJourneyUsesProviderEvidenceAndExplicitTasks(t *te
 	}
 	var attachmentReceipt api.MessageReceipt
 	decode(t, attachmentSendResponse, &attachmentReceipt)
-	if attachmentReceipt.Message.Attachment == nil ||
-		attachmentReceipt.Message.Attachment.Id != attachmentID ||
+	if len(attachmentReceipt.Message.Attachments) != 1 ||
+		attachmentReceipt.Message.Attachments[0].Id != attachmentID ||
 		attachmentReceipt.Message.Body != "" {
 		t.Fatalf("HTTP media-only Message = %#v", attachmentReceipt)
 	}
