@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.11.4](https://github.com/chasef07/acuity_product/compare/v3.11.3...v3.11.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **messaging:** show every picture in a patient's text ([#681](https://github.com/chasef07/acuity_product/issues/681)) ([8f39cc6](https://github.com/chasef07/acuity_product/commit/8f39cc626e971acff26d568ebdd8f5c302600971))
+
 ## [3.11.3](https://github.com/chasef07/acuity_product/compare/v3.11.2...v3.11.3) (2026-12-16)
 
 
