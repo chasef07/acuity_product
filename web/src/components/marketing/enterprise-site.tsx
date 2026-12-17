@@ -66,6 +66,7 @@ const display = Geist({
 
 export type MarketingRoute =
   | "/"
+  | "/ai-receptionist"
   | "/platform/agents"
   | "/platform/systems"
   | "/platform/teammates"

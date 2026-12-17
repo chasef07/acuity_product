@@ -38,6 +38,19 @@ const nextConfig: NextConfig = {
         destination: "/platform/strategy",
         permanent: true,
       },
+      ...[
+        "/ai-receptionist-for-ophthalmology",
+        "/ophthalmology-answering-service",
+        "/after-hours-answering-service-ophthalmology",
+        "/insights/best-ai-answering-service-ophthalmology",
+        "/insights/ai-receptionist-vs-traditional-answering-service",
+        "/faq",
+      ].map((source) => ({
+        source,
+        destination: "/ai-receptionist",
+        permanent: true,
+      })),
+
     ]
   },
   async headers() {
