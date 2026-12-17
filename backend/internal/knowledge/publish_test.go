@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestAbitaStandardRejectsHeadingsInEntryText(t *testing.T) {
+func TestAbitaStandardRejectsHeadingsInTextAndLineBreaksInTitles(t *testing.T) {
 	sections := func(text string) []Section {
 		result := make([]Section, len(requiredAbitaEntries))
 		for i, id := range requiredAbitaEntries {
@@ -28,17 +28,11 @@ func TestAbitaStandardRejectsHeadingsInEntryText(t *testing.T) {
 			t.Errorf("%q: %v", text, err)
 		}
 	}
-}
-
-func TestAbitaStandardRejectsLineBreaksInTitles(t *testing.T) {
 	for _, title := range []string{"Hours\n# Extra", "Hours\r\nExtra"} {
-		sections := make([]Section, len(requiredAbitaEntries))
-		for i, id := range requiredAbitaEntries {
-			sections[i] = Section{ID: id, Title: id, Text: "Plain fact."}
-		}
-		sections[0].Title = title
+		titled := sections("Plain fact.")
+		titled[0].Title = title
 		var entry *EntryError
-		if err := validateAbitaStandard(sections); !errors.As(err, &entry) || entry.EntryID != requiredAbitaEntries[0] {
+		if err := validateAbitaStandard(titled); !errors.As(err, &entry) || entry.EntryID != requiredAbitaEntries[0] {
 			t.Errorf("%q: %v", title, err)
 		}
 	}

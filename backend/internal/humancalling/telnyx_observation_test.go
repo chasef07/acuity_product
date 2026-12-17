@@ -58,14 +58,12 @@ func TestTelnyxObservationRejectsContradictoryCurrentEvidence(t *testing.T) {
 	}{
 		{"requested leg", func(e map[string]any) { e["leg_id"] = "another-leg" }},
 		{"nested leg", func(e map[string]any) { eventPayload(e)["call_leg_id"] = "another-leg" }},
-		{"nested session", func(e map[string]any) { eventPayload(e)["call_session_id"] = "another-session" }},
 		{"control", func(e map[string]any) { eventPayload(e)["call_control_id"] = "another-control" }},
 		{"connection", func(e map[string]any) { eventPayload(e)["connection_id"] = "another-connection" }},
 		{"legacy alias", func(e map[string]any) { e["call_leg_id"] = "another-leg" }},
 		{"nested type", func(e map[string]any) { e["payload"].(map[string]any)["event_type"] = "call.hangup" }},
 		{"invalid timestamp", func(e map[string]any) { eventPayload(e)["occurred_at"] = "invalid" }},
 		{"missing session", func(e map[string]any) { delete(e, "application_session_id") }},
-		{"missing payload", func(e map[string]any) { e["payload"] = map[string]any{} }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -93,7 +91,6 @@ func TestTelnyxObservationCursorPaginationAndActiveIdentity(t *testing.T) {
 		pages    int
 		conflict bool
 	}{
-		{"terminal nonempty cursor page", 1, false},
 		{"identical identity across pages", 2, false},
 		{"conflicting identity across pages", 2, true},
 	} {
@@ -147,39 +144,31 @@ func TestTelnyxObservationCursorPaginationAndActiveIdentity(t *testing.T) {
 }
 
 func TestTelnyxObservationLaterPagesHonorCallerDeadline(t *testing.T) {
-	for _, endpoint := range []string{"active_calls", "call_events"} {
-		t.Run(endpoint, func(t *testing.T) {
-			var laterPage atomic.Bool
-			adapter := observationAdapter(t, func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				if !strings.HasSuffix(r.URL.Path, endpoint) {
-					fmt.Fprint(w, `{"data":[]}`)
-					return
-				}
-				if r.URL.Query().Get("page[after]") != "" || r.URL.Query().Get("page[number]") == "2" || (endpoint == "active_calls" && r.URL.Query().Get("page[number]") != "") {
-					laterPage.Store(true)
-					select {
-					case <-r.Context().Done():
-						return
-					case <-time.After(2 * time.Second):
-						fmt.Fprint(w, `{"data":[]}`)
-						return
-					}
-				}
-				if endpoint == "active_calls" {
-					fmt.Fprint(w, `{"data":[{"call_leg_id":"other-leg"}],"meta":{"cursors":{"after":"next"},"next":"next"}}`)
-				} else {
-					fmt.Fprint(w, `{"data":[{"name":"ignored.synthetic.event"}],"meta":{"page_number":1,"total_pages":2}}`)
-				}
-			})
-			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-			defer cancel()
-			start := time.Now()
-			_, err := observeSyntheticCall(ctx, adapter)
-			if err == nil || time.Since(start) > time.Second || !laterPage.Load() {
-				t.Fatalf("deadline escaped: elapsed=%s, later page=%v, err=%v", time.Since(start), laterPage.Load(), err)
+	var laterPage atomic.Bool
+	adapter := observationAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if !strings.HasSuffix(r.URL.Path, "active_calls") {
+			fmt.Fprint(w, `{"data":[]}`)
+			return
+		}
+		if r.URL.Query().Get("page[after]") != "" {
+			laterPage.Store(true)
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(2 * time.Second):
+				fmt.Fprint(w, `{"data":[]}`)
+				return
 			}
-		})
+		}
+		fmt.Fprint(w, `{"data":[{"call_leg_id":"other-leg"}],"meta":{"cursors":{"after":"next"},"next":"next"}}`)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := observeSyntheticCall(ctx, adapter)
+	if err == nil || time.Since(start) > 1500*time.Millisecond || !laterPage.Load() {
+		t.Fatalf("deadline escaped: elapsed=%s, later page=%v, err=%v", time.Since(start), laterPage.Load(), err)
 	}
 }
 

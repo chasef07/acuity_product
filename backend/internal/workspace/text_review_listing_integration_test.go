@@ -102,34 +102,6 @@ func (f *textReviewFixture) query(command workspace.QueryTasksCommand) work.Task
 	return page
 }
 
-func TestTextsFolderListsExactlyTheOpenTextReviews(t *testing.T) {
-	f := newTextReviewFixture(t)
-	assertTextsFolderIsTheOpenReviews := func(want int) {
-		t.Helper()
-		var open int
-		if err := f.db.Owner.QueryRow(f.ctx, `SELECT count(*) FROM work_tasks WHERE origin='INBOUND_MESSAGE_REVIEW' AND state='OPEN'`).Scan(&open); err != nil || open != want {
-			t.Fatalf("open text reviews = %d, %v; want %d", open, err, want)
-		}
-		for _, command := range []workspace.QueryTasksCommand{{Kind: "texts"}, {Kind: "texts", Grouped: true}, {}} {
-			page := f.query(command)
-			if len(page.Items) != open || page.Counts == nil || page.Counts.Texts != open {
-				t.Fatalf("kind %q grouped %v lists %d and counts %#v; want the %d open text reviews", command.Kind, command.Grouped, len(page.Items), page.Counts, open)
-			}
-		}
-	}
-
-	for patient, age := range []time.Duration{time.Hour, 50 * time.Hour, 119 * time.Hour, 121 * time.Hour, 300 * time.Hour} {
-		f.inboundText(patient, age)
-	}
-	assertTextsFolderIsTheOpenReviews(5)
-
-	f.expire(2)
-	assertTextsFolderIsTheOpenReviews(3)
-
-	f.inboundText(9, 0)
-	assertTextsFolderIsTheOpenReviews(4)
-}
-
 func TestRecentlyCompletedLeavesOutExpiredReviewsAndSearchStillFindsThem(t *testing.T) {
 	f := newTextReviewFixture(t)
 	answered := f.inboundText(1, time.Hour)

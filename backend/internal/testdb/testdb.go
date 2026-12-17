@@ -60,6 +60,27 @@ func (db *DB) As(role Role) *pgxpool.Pool {
 	return pool
 }
 
+func DrainNotifications(t *testing.T, listener *pgx.Conn, channel string) []*pgconn.Notification {
+	t.Helper()
+	const marker = "testdb-drained"
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := listener.Exec(ctx, `SELECT pg_notify($1, $2)`, channel, marker); err != nil {
+		t.Fatalf("mark the end of %s notifications: %v", channel, err)
+	}
+	var notifications []*pgconn.Notification
+	for {
+		notification, err := listener.WaitForNotification(ctx)
+		if err != nil {
+			t.Fatalf("wait for %s notification: %v", channel, err)
+		}
+		if notification.Payload == marker {
+			return notifications
+		}
+		notifications = append(notifications, notification)
+	}
+}
+
 func OpenThrough(t *testing.T, last string) *pgxpool.Pool {
 	t.Helper()
 	return open(t, last)

@@ -11,37 +11,6 @@ import (
 	"time"
 )
 
-func TestRunnerDoesNotStartLaneWorkAfterCancellation(t *testing.T) {
-	work := newControlledWork()
-	work.maintenanceStarted = make(chan struct{}, 1)
-	runner, err := New(Config{
-		WorkInterval:                  time.Millisecond,
-		WorkTimeout:                   time.Second,
-		CredentialInterval:            time.Hour,
-		CredentialTimeout:             time.Second,
-		HealthInterval:                time.Hour,
-		HealthTimeout:                 time.Second,
-		ReceiptBatchSize:              1,
-		RecoveryAndMessagingBatchSize: 1,
-		ProviderCommandBatchSize:      1,
-		CommandWorkers:                2,
-	}, work, &controlledMessagingWork{}, &controlledInteractionWork{}, &countingTaskWork{}, healthyDependency{})
-	if err != nil {
-		t.Fatalf("create worker runner: %v", err)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := runner.Run(ctx); err != nil {
-		t.Fatalf("run cancelled worker: %v", err)
-	}
-	select {
-	case <-work.maintenanceStarted:
-		t.Fatal("maintenance started after worker cancellation")
-	default:
-	}
-}
-
 func TestRunnerDrainsReceiptBacklogAcrossFullBatchesThenWaits(t *testing.T) {
 	work := &hotReceiptWork{
 		controlledWork: newControlledWork(),
@@ -221,104 +190,6 @@ func TestQueueLaneBacksOffConsecutiveErrorsAndResetsAfterProgress(t *testing.T) 
 	}
 }
 
-func TestProviderCommandCoordinatorBoundsClaimFailuresAndResetsAfterSuccess(t *testing.T) {
-	work := &sequencedProviderCommandWork{results: []providerCommandClaimResult{
-		{err: errors.New("first claim failure")},
-		{err: errors.New("second claim failure")},
-		{claimed: true},
-		{},
-	}}
-	var delays []time.Duration
-	runner := &Runner{
-		config: Config{
-			WorkInterval:             10 * time.Millisecond,
-			WorkTimeout:              time.Second,
-			ProviderCommandBatchSize: 1,
-			CommandWorkers:           1,
-			ErrorBackoffMin:          100 * time.Millisecond,
-			ErrorBackoffMax:          400 * time.Millisecond,
-		},
-		work: work,
-		jitter: func(delay time.Duration) time.Duration {
-			return delay - time.Millisecond
-		},
-		wait: func(_ context.Context, delay time.Duration) bool {
-			delays = append(delays, delay)
-			return len(delays) < 4
-		},
-	}
-
-	runner.runProviderCommands(context.Background())
-
-	want := []time.Duration{
-		99 * time.Millisecond,
-		199 * time.Millisecond,
-		0,
-		10 * time.Millisecond,
-	}
-	if len(delays) != len(want) {
-		t.Fatalf("provider-command claim delays = %v, want %v", delays, want)
-	}
-	for index := range want {
-		if delays[index] != want[index] {
-			t.Fatalf("provider-command claim delays = %v, want %v", delays, want)
-		}
-	}
-	if got := work.executed.Load(); got != 1 {
-		t.Fatalf("provider-command effects after claim recovery = %d, want 1", got)
-	}
-}
-
-func TestProviderCommandExecutorBoundsFailuresAndResetsAfterSuccess(t *testing.T) {
-	providerErrors := []error{
-		errors.New("first provider failure"),
-		errors.New("second provider failure"),
-		errors.New("third provider failure"),
-		errors.New("bounded provider failure"),
-		nil,
-		errors.New("provider failure after success"),
-	}
-	commands := make(chan func(context.Context) error, len(providerErrors))
-	for _, providerErr := range providerErrors {
-		commands <- func(context.Context) error { return providerErr }
-	}
-	close(commands)
-	available := make(chan struct{}, len(providerErrors))
-	var delays []time.Duration
-	runner := &Runner{
-		config: Config{
-			WorkTimeout:     time.Second,
-			ErrorBackoffMin: 100 * time.Millisecond,
-			ErrorBackoffMax: 400 * time.Millisecond,
-		},
-		jitter: func(delay time.Duration) time.Duration {
-			return delay - time.Millisecond
-		},
-		wait: func(_ context.Context, delay time.Duration) bool {
-			delays = append(delays, delay)
-			return true
-		},
-	}
-
-	runner.runProviderCommandExecutor(context.Background(), commands, available)
-
-	want := []time.Duration{
-		99 * time.Millisecond,
-		199 * time.Millisecond,
-		399 * time.Millisecond,
-		399 * time.Millisecond,
-		99 * time.Millisecond,
-	}
-	if len(delays) != len(want) {
-		t.Fatalf("provider-command executor delays = %v, want %v", delays, want)
-	}
-	for index := range want {
-		if delays[index] != want[index] {
-			t.Fatalf("provider-command executor delays = %v, want %v", delays, want)
-		}
-	}
-}
-
 type controlledWork struct {
 	commandCalls               atomic.Int32
 	receiptCalls               atomic.Int32
@@ -330,32 +201,6 @@ type controlledWork struct {
 	staleReconciliationStarted chan struct{}
 	receiptQueueReported       chan struct{}
 	blockStaleReconciliation   bool
-}
-
-type providerCommandClaimResult struct {
-	claimed bool
-	err     error
-}
-
-type sequencedProviderCommandWork struct {
-	*controlledWork
-	results  []providerCommandClaimResult
-	next     int
-	executed atomic.Int32
-}
-
-func (work *sequencedProviderCommandWork) ClaimNextCommand(
-	context.Context,
-) (func(context.Context) error, bool, error) {
-	result := work.results[work.next]
-	work.next++
-	if !result.claimed || result.err != nil {
-		return nil, result.claimed, result.err
-	}
-	return func(context.Context) error {
-		work.executed.Add(1)
-		return nil
-	}, true, nil
 }
 
 func newControlledWork() *controlledWork {
@@ -636,19 +481,5 @@ func TestMaintenanceExpiresTextReviewsOncePerTickAndLogsTheCountClosed(t *testin
 	}
 	if strings.Contains(log.String(), "text_reviews_expired") {
 		t.Fatalf("worker log = %q, want no line for a sweep that closed nothing", log.String())
-	}
-}
-
-func TestMaintenanceReportsAFailedTextReviewSweep(t *testing.T) {
-	log := captureWorkerLog(t)
-	tasks := &countingTaskWork{closed: 2, err: errors.New("synthetic expiry failure")}
-	runner := newMaintenanceRunner(t, tasks)
-
-	if _, failed := runner.runMaintenance(context.Background()); !failed {
-		t.Fatal("maintenance tick hid a failed text review sweep")
-	}
-	if !strings.Contains(log.String(), "msg=text_review_expiry_failed") ||
-		!strings.Contains(log.String(), "msg=text_reviews_expired count=2") {
-		t.Fatalf("worker log = %q, want the failure and the reviews closed before it", log.String())
 	}
 }

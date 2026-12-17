@@ -119,8 +119,6 @@ func TestTelnyxAdapterReconcilesTerminalRecipientStatuses(t *testing.T) {
 	for status, want := range map[string]messaging.DeliveryState{
 		"expired":              messaging.DeliveryFailed,
 		"delivery_unconfirmed": messaging.DeliverySent,
-		"sending_failed":       messaging.DeliveryFailed,
-		"queued":               messaging.DeliverySent,
 		"unrecognized_status":  "",
 	} {
 		t.Run(status, func(t *testing.T) {

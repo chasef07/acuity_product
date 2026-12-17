@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import { openAgentPage, signInAs } from "./support"
 
-test("staff edit two office knowledge entries, publish both at once from beside the search bar, and see the new text", async ({ page }, testInfo) => {
+test("staff edit two office knowledge entries, publish both at once from beside the search bar, and see the new text", async ({ page }) => {
   const loaded = { id: randomUUID(), version: 1, createdAt: "2026-09-30T15:00:00Z" }
   const published = { id: randomUUID(), version: 2, createdAt: "2026-10-12T18:30:00Z" }
   let knowledge = {
@@ -42,7 +42,6 @@ test("staff edit two office knowledge entries, publish both at once from beside 
   await expect(publish).toBeDisabled()
   await page.getByLabel("Why are you changing this?").fill("Later weekday hours and valet parking")
   await expect(publish).toBeEnabled()
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("knowledge-unpublished.png") })
   await publish.click()
 
   await expect(publish).toHaveCount(0)
@@ -50,7 +49,6 @@ test("staff edit two office knowledge entries, publish both at once from beside 
   await expect(page.getByText("Monday to Friday, 8am to 5:30pm.", { exact: true })).toBeVisible()
   await expect(page.locator(`time[datetime="${published.createdAt}"]`)).toBeVisible()
   await expect(page.getByText("· Version 2")).toBeVisible()
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("knowledge-published.png") })
   expect(publications).toEqual([
     expect.objectContaining({
       expectedRevisionId: loaded.id,
@@ -64,7 +62,7 @@ test("staff edit two office knowledge entries, publish both at once from beside 
   expect(errors).toEqual([])
 })
 
-test("staff open History, restore an earlier version with a reason, and see it active", async ({ page }, testInfo) => {
+test("staff open History, restore an earlier version with a reason, and see it active", async ({ page }) => {
   type Revision = { id: string; version: number; createdAt: string }
   const first: Revision = { id: randomUUID(), version: 1, createdAt: "2026-09-01T15:00:00Z" }
   const second: Revision = { id: randomUUID(), version: 2, createdAt: "2026-09-30T15:00:00Z" }
@@ -117,12 +115,10 @@ test("staff open History, restore an earlier version with a reason, and see it a
   await expect(panel.getByText("First version")).toBeVisible()
   await panel.getByRole("button", { name: "Restore this version", exact: true }).click()
   await panel.getByLabel("Why restore this version?").fill("Bring back the fax entry")
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("knowledge-restore.png") })
   await panel.getByRole("button", { name: "Restore", exact: true }).click()
 
   await expect(panel.getByRole("button", { name: /^Version 3 Active/ })).toBeVisible()
   await expect(panel.getByText("Bring back the fax entry")).toBeVisible()
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("knowledge-restored.png") })
   await page.keyboard.press("Escape")
   await expect(page.getByText("· Version 3")).toBeVisible()
   await expect(page.getByRole("button", { name: "Fax", exact: true })).toBeVisible()

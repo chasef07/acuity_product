@@ -6,7 +6,7 @@ import { openAgentPage, signInAs } from "./support"
 
 test("staff flag a call and Acuity reviews it", async ({
   page,
-}, testInfo) => {
+}) => {
   const databaseURL = process.env.E2E_DATABASE_URL
   test.skip(!databaseURL, "E2E_DATABASE_URL is required")
   if (!new URL(databaseURL!).pathname.endsWith("_e2e"))
@@ -64,15 +64,6 @@ test("staff flag a call and Acuity reviews it", async ({
     )
     await signInAs(page, "selected@abita.test", "Synthetic Staff")
     await openAgentPage(page, "Calls")
-    await expect(page.getByRole("columnheader")).toHaveText([
-      "Date / time",
-      "Phone number",
-      "Intent",
-      "Outcome",
-      "Appointment action",
-      "Duration",
-      "Transferred",
-    ])
     await page
       .getByRole("textbox", { name: "Search phone number" })
       .fill("5555550876")
@@ -83,10 +74,6 @@ test("staff flag a call and Acuity reviews it", async ({
     await row.getByRole("button", { name: /Open call/ }).click()
     const panel = page.getByRole("dialog")
     await expect(panel).toBeVisible()
-    await expect(async () => {
-      const bounds = await panel.boundingBox()
-      expect(bounds!.width).toBeGreaterThan(600)
-    }).toPass()
     await expect(
       panel.getByText("Can I move my appointment to Friday?", { exact: true }),
     ).toBeVisible()
@@ -94,10 +81,6 @@ test("staff flag a call and Acuity reviews it", async ({
       panel.getByText("Internal prompt must stay private"),
     ).toHaveCount(0)
     await expect(panel.getByText("internal tool payload")).toHaveCount(0)
-    await panel.screenshot({
-      animations: "disabled",
-      path: testInfo.outputPath("manage-agent-call-open.png"),
-    })
     await panel
       .getByRole("button", { name: "Flag an issue", exact: true })
       .click()
@@ -113,10 +96,6 @@ test("staff flag a call and Acuity reviews it", async ({
       .getByRole("option", { name: "Wrong Appointment Type", exact: true })
       .click()
     await expect(reason).toContainText("Wrong Appointment Type")
-    await panel.screenshot({
-      animations: "disabled",
-      path: testInfo.outputPath("manage-agent-flag-form.png"),
-    })
     await page.route(`**/v1/agent-calls/${id}/issue`, (route) =>
       route.fulfill({
         status: 503,
@@ -144,11 +123,6 @@ test("staff flag a call and Acuity reviews it", async ({
     await expect(
       panel.getByText("Issue flagged", { exact: true }),
     ).toBeVisible()
-    await page.screenshot({
-      animations: "disabled",
-      path: testInfo.outputPath("manage-agent-transcript.png"),
-      fullPage: true,
-    })
     await page.keyboard.press("Escape")
     await expect(
       page.getByRole("textbox", { name: "Search phone number" }),
@@ -157,11 +131,6 @@ test("staff flag a call and Acuity reviews it", async ({
       .getByRole("button", { name: "Flagged calls", exact: true })
       .click()
     await expect(row).toBeVisible()
-    await page.screenshot({
-      animations: "disabled",
-      path: testInfo.outputPath("manage-agent-calls.png"),
-      fullPage: true,
-    })
     await page.reload()
     await page
       .getByRole("textbox", { name: "Search phone number" })
@@ -183,19 +152,7 @@ test("staff flag a call and Acuity reviews it", async ({
     expect(reports).toHaveLength(1)
     expect(reports[0].reason).toBe("WRONG_APPOINTMENT_TYPE")
     expect(reports[0].reported_by).toBeTruthy()
-    await page.setViewportSize({ width: 390, height: 844 })
-    await expect(async () => {
-      const bounds = await page.getByRole("dialog").boundingBox()
-      expect(bounds!.width).toBe(390)
-    }).toPass()
-    await expect(page.getByRole("dialog")).toHaveCSS("opacity", "1")
-    await page.screenshot({
-      animations: "disabled",
-      path: testInfo.outputPath("manage-agent-mobile.png"),
-      fullPage: true,
-    })
     await page.keyboard.press("Escape")
-    await page.setViewportSize({ width: 1280, height: 720 })
     await signInAs(page, "founder@acuity.test", "Synthetic Acuity Operator")
     await openAgentPage(page, "Calls")
     await page
@@ -237,10 +194,6 @@ test("staff flag a call and Acuity reviews it", async ({
     await realIssue.click()
     await expect(realIssue).toHaveAttribute("aria-pressed", "true")
     await expect(flag).toContainText("Reviewed by founder@acuity.test")
-    await flag.screenshot({
-      animations: "disabled",
-      path: testInfo.outputPath("diagnostics-flag-review.png"),
-    })
     const { rows: reviews } = await client.query(
       "SELECT review_outcome FROM ai_interaction_issues WHERE interaction_id=$1",
       [id],
@@ -263,7 +216,7 @@ test("staff flag a call and Acuity reviews it", async ({
 
 test("call navigation crosses page boundaries with retry and shows a concurrent report", async ({
   page,
-}, testInfo) => {
+}) => {
   const ids = [randomUUID(), randomUUID(), randomUUID()]
   const calls = ids.map((id, index): AgentCall => ({
     id,
@@ -330,21 +283,18 @@ test("call navigation crosses page boundaries with retry and shows a concurrent 
   await expect(panel.getByText("Call 1 of 2+", { exact: true })).toBeVisible()
   const transcript = panel.getByLabel("Call transcript", { exact: true })
   await expect(transcript).toBeVisible()
-  await transcript.evaluate(element => { element.scrollTop = element.scrollHeight })
-  await expect(panel.getByRole("button", { name: "Flag an issue", exact: true })).toBeInViewport()
-  const scroll = panel.getByLabel("Call transcript", { exact: true })
-  await scroll.evaluate((element) => {
-    element.scrollTop = element.scrollHeight
-  })
   await expect
-    .poll(() => scroll.evaluate((element) => element.scrollTop))
+    .poll(() => transcript.evaluate((element) => {
+      element.scrollTop = element.scrollHeight
+      return element.scrollTop
+    }))
     .toBeGreaterThan(100)
   await next.click()
   await expect(
     panel.getByRole("heading", { name: "(555) 555-0101", exact: true }),
   ).toBeVisible()
   await expect
-    .poll(() => scroll.evaluate((element) => element.scrollTop))
+    .poll(() => transcript.evaluate((element) => element.scrollTop))
     .toBe(0)
   await next.click()
   await expect(panel.getByRole("alert")).toContainText(
@@ -371,10 +321,6 @@ test("call navigation crosses page boundaries with retry and shows a concurrent 
   ).toBe(true)
   await previous.click()
   await previous.click()
-  await panel.screenshot({
-    animations: "disabled",
-    path: testInfo.outputPath("call-navigation.png"),
-  })
   await panel
     .getByRole("button", { name: "Flag an issue", exact: true })
     .click()

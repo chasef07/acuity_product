@@ -13,7 +13,6 @@ import (
 	"github.com/chasef07/acuity_product/backend/internal/testdb"
 	"github.com/chasef07/acuity_product/backend/internal/work"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestTaskCompletionsPublishOneWorkspaceHintPerTransaction(t *testing.T) {
@@ -46,7 +45,7 @@ func TestTaskCompletionsPublishOneWorkspaceHintPerTransaction(t *testing.T) {
 	listener := listenForWorkspaceHints(t, db)
 
 	single := create("single")
-	drainWorkspaceHints(t, listener)
+	testdb.DrainNotifications(t, listener, "acuity_workspace_hints")
 	statements.count.Store(0)
 	if _, err := traced.CompleteTask(ctx, work.CompleteTaskCommand{
 		Reason:   work.CloseReasonDone,
@@ -62,7 +61,7 @@ func TestTaskCompletionsPublishOneWorkspaceHintPerTransaction(t *testing.T) {
 		task := create(fmt.Sprintf("group-%d", index))
 		members = append(members, work.ReviewedTask{ID: task.ID, ExpectedVersion: task.Version})
 	}
-	drainWorkspaceHints(t, listener)
+	testdb.DrainNotifications(t, listener, "acuity_workspace_hints")
 	statements.count.Store(0)
 	closed, err := traced.CompletePatientTasks(ctx, work.CompletePatientTasksCommand{
 		Reason:   work.CloseReasonDone,
@@ -121,26 +120,9 @@ func listenForWorkspaceHints(t *testing.T, db *testdb.DB) *pgx.Conn {
 	return connection
 }
 
-func drainWorkspaceHints(t *testing.T, connection *pgx.Conn) []*pgconn.Notification {
-	t.Helper()
-	var notifications []*pgconn.Notification
-	for {
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-		notification, err := connection.WaitForNotification(ctx)
-		cancel()
-		if err != nil && ctx.Err() != nil {
-			return notifications
-		}
-		if err != nil {
-			t.Fatalf("wait for workspace hint: %v", err)
-		}
-		notifications = append(notifications, notification)
-	}
-}
-
 func assertOneWorkspaceHint(t *testing.T, db *testdb.DB, connection *pgx.Conn, practiceID string) {
 	t.Helper()
-	notifications := drainWorkspaceHints(t, connection)
+	notifications := testdb.DrainNotifications(t, connection, "acuity_workspace_hints")
 	if len(notifications) != 1 {
 		t.Fatalf("workspace hints = %d, want 1", len(notifications))
 	}

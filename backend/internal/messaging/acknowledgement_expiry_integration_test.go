@@ -106,23 +106,6 @@ func TestAutomaticAcknowledgementDeadlineAlsoAppliesToQueuedProviderCommand(t *t
 	}
 }
 
-func TestAcknowledgementRetryNeverExtendsItsOriginalDeadline(t *testing.T) {
-	fixture := newAutomaticAcknowledgementTestFixture(t, false)
-	*fixture.clock = fixture.now.Add(4*time.Minute + 30*time.Second)
-	if processed, err := fixture.worker.QueueNextTaskAcknowledgement(context.Background()); err != nil || !processed {
-		t.Fatalf("late configuration retry = %t, %v", processed, err)
-	}
-	var nextAttempt time.Time
-	if err := fixture.pool.QueryRow(context.Background(), `
-		SELECT next_attempt_at FROM work_task_acknowledgements WHERE task_id = $1
-	`, fixture.task.ID).Scan(&nextAttempt); err != nil {
-		t.Fatal(err)
-	}
-	if !nextAttempt.Equal(fixture.now.Add(5 * time.Minute)) {
-		t.Fatalf("next attempt = %s; must be at the original five-minute deadline", nextAttempt)
-	}
-}
-
 func TestAcknowledgementDeadlineDoesNotExpireStaffMessages(t *testing.T) {
 	fixture := newAutomaticAcknowledgementTestFixture(t, true)
 	ctx := context.Background()

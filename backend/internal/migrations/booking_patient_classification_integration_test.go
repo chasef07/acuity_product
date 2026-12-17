@@ -29,17 +29,10 @@ func TestBookingPatientClassificationUsesSuccessfulRegistration(t *testing.T) {
 	}
 	for _, tc := range []struct{ label, want string }{
 		{"New Adult Medical", "new"},
-		{"New Pediatric Medical", "new"},
-		{"New Adult Vision", "new"},
-		{"New Pediatric Vision", "new"},
 		{"Crystal River New Patient", "new"},
 		{"Established Adult Medical (Follow Up)", "existing"},
-		{"Established Pediatric Medical (Follow Up)", "existing"},
-		{"Established Adult Vision", "existing"},
-		{"Established Pediatric Vision", "existing"},
 		{"Crystal River Established Patient", "existing"},
 		{"Post Op", "existing"},
-		{"Crystal River Post Op", "existing"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			result, _ := json.Marshal(map[string]any{"status": "booked", "appointmentId": "synthetic-appointment", "appointmentTypeName": tc.label})

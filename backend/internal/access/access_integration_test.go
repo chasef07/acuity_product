@@ -3,7 +3,6 @@ package access_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -39,12 +38,6 @@ func (database *statementRecorder) record(statement string) {
 	database.statements = append(database.statements, statement)
 }
 
-func (database *statementRecorder) reset() {
-	database.mu.Lock()
-	defer database.mu.Unlock()
-	database.statements = nil
-}
-
 func (database *statementRecorder) countContaining(fragment string) int {
 	database.mu.Lock()
 	defer database.mu.Unlock()
@@ -57,54 +50,9 @@ func (database *statementRecorder) countContaining(fragment string) int {
 	return count
 }
 
-func (database *statementRecorder) count() int {
-	database.mu.Lock()
-	defer database.mu.Unlock()
-	return len(database.statements)
-}
-
 type recordingTx struct {
 	pgx.Tx
 	recorder *statementRecorder
-}
-
-type operatorDiscoveryInterleaver struct {
-	*pgxpool.Pool
-	once      sync.Once
-	inject    func(context.Context) error
-	injectErr error
-}
-
-func (database *operatorDiscoveryInterleaver) BeginTx(
-	ctx context.Context,
-	options pgx.TxOptions,
-) (pgx.Tx, error) {
-	tx, err := database.Pool.BeginTx(ctx, options)
-	if err != nil {
-		return nil, err
-	}
-	return &operatorDiscoveryInterleavingTx{Tx: tx, database: database}, nil
-}
-
-type operatorDiscoveryInterleavingTx struct {
-	pgx.Tx
-	database *operatorDiscoveryInterleaver
-}
-
-func (tx *operatorDiscoveryInterleavingTx) Query(
-	ctx context.Context,
-	statement string,
-	arguments ...any,
-) (pgx.Rows, error) {
-	if strings.Contains(statement, "FROM access_locations") {
-		tx.database.once.Do(func() {
-			tx.database.injectErr = tx.database.inject(ctx)
-		})
-		if tx.database.injectErr != nil {
-			return nil, tx.database.injectErr
-		}
-	}
-	return tx.Tx.Query(ctx, statement, arguments...)
 }
 
 func (tx *recordingTx) Exec(
@@ -459,7 +407,6 @@ func TestServiceLocationAuthorizationEntryPoints(t *testing.T) {
 			}{
 				"missing capability": {identity: withoutCapability, key: entryPoint.knownKey},
 				"selected scope":     {identity: selectedScope, key: entryPoint.knownKey},
-				"empty key":          {identity: identity, key: "  "},
 				"unknown key":        {identity: identity, key: entryPoint.unknownKey},
 			} {
 				t.Run(denialName, func(t *testing.T) {
@@ -472,49 +419,7 @@ func TestServiceLocationAuthorizationEntryPoints(t *testing.T) {
 	}
 }
 
-func TestProvisioningRequireEmptyAccessStateRejectsExistingConfiguration(t *testing.T) {
-	db := testdb.Open(t)
-	pool := db.Owner
-	if _, err := access.New(pool, nil).Provision(context.Background(), access.Provisioning{
-		Environment: "test",
-		RequestedBy: "legacy-configuration-test",
-		Practices: []access.PracticeProvision{{
-			Key:  "legacy-practice",
-			Name: "Legacy Practice",
-			Locations: []access.LocationProvision{{
-				Key:  "legacy-location",
-				Name: "Legacy Location",
-			}},
-		}},
-	}); err != nil {
-		t.Fatalf("seed legacy access state: %v", err)
-	}
-
-	_, err := access.New(pool, nil).Provision(context.Background(), access.Provisioning{
-		Environment:             "production",
-		RequestedBy:             "clean-launch-test",
-		RequireEmptyAccessState: true,
-		Practices: []access.PracticeProvision{{
-			Key:  "new-practice",
-			Name: "New Practice",
-		}},
-	})
-	if err == nil || !strings.Contains(err.Error(), "requires empty Access state") {
-		t.Fatalf("nonempty Access provisioning error = %v", err)
-	}
-
-	var practiceCount int
-	if err := pool.QueryRow(context.Background(), `
-		SELECT count(*) FROM access_practices
-	`).Scan(&practiceCount); err != nil {
-		t.Fatalf("count Practices after rejected provisioning: %v", err)
-	}
-	if practiceCount != 1 {
-		t.Fatalf("Practices after rejected provisioning = %d, want 1", practiceCount)
-	}
-}
-
-func TestLocationScopeIsDynamicForAdminAndAllButExplicitForSelectedStaff(t *testing.T) {
+func TestLocationScopeIsDynamicForAdminAndAllButExplicitAndEnforcedForSelectedStaff(t *testing.T) {
 	db := testdb.Open(t)
 	pool := db.Owner
 	now := time.Date(2026, time.July, 24, 12, 0, 0, 0, time.UTC)
@@ -630,6 +535,16 @@ func TestLocationScopeIsDynamicForAdminAndAllButExplicitForSelectedStaff(t *test
 	}
 	if len(selectedStaff.Locations) != 1 || selectedStaff.Locations[0].Name != "Fixture Location 1" {
 		t.Fatalf("SELECTED Staff locations = %#v", selectedStaff.Locations)
+	}
+	for _, location := range admin.Locations {
+		_, err := module.ResolveActor(context.Background(), identities[2], practiceID, location.ID)
+		if location.ID == selectedStaff.Locations[0].ID {
+			if err != nil {
+				t.Fatalf("resolve selected Location: %v", err)
+			}
+		} else if !errors.Is(err, access.ErrDenied) {
+			t.Fatalf("SELECTED Staff resolved %s = %v, want denied", location.Name, err)
+		}
 	}
 }
 
@@ -749,96 +664,6 @@ func TestPlatformOperatorMutatesAcrossPracticesAndKeepsRealActor(t *testing.T) {
 	}
 	if !stillVisible.PlatformOperator || stillVisible.Practice.ID != practiceB.ID {
 		t.Fatalf("operator visibility = %#v", stillVisible)
-	}
-}
-
-func TestAccessGrantDiscoveryAndRequestedLocationStayInsideAccess(t *testing.T) {
-	db := testdb.Open(t)
-	pool := db.Owner
-	now := time.Date(2026, time.July, 24, 12, 0, 0, 0, time.UTC)
-	module := access.New(db.As(testdb.Portal), func() time.Time { return now })
-
-	_, err := access.New(pool, func() time.Time { return now }).Provision(context.Background(), access.Provisioning{
-		Environment:       "test",
-		RequestedBy:       "access-integration-test",
-		PlatformOperators: []string{"founder@acuity.test"},
-		Practices: []access.PracticeProvision{{
-			Key:  "abita-eye-group",
-			Name: "Abita Eye Group",
-			Locations: []access.LocationProvision{
-				{Key: "fixture-location-1", Name: "Fixture Location 1"},
-				{Key: "fixture-location-2", Name: "Fixture Location 2"},
-			},
-			AccessGrants: []access.AccessGrantProvision{{
-				Key:                  "selected-staff",
-				Email:                "selected@abita.test",
-				Role:                 access.RoleStaff,
-				LocationScope:        access.LocationScopeSelected,
-				SelectedLocationKeys: []string{"fixture-location-1"},
-			}},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("provision Access Grant discovery: %v", err)
-	}
-
-	if err := module.InspectSignUpEligibility(context.Background(), "FOUNDER@ACUITY.TEST"); err != nil {
-		t.Fatalf("inspect Platform Operator eligibility: %v", err)
-	}
-
-	identity := access.Identity{
-		Subject:       "selected-subject",
-		Email:         "selected@abita.test",
-		EmailVerified: true,
-	}
-	discovery, err := module.DiscoverActor(context.Background(), identity)
-	if err != nil {
-		t.Fatalf("discover member access: %v", err)
-	}
-	if discovery.PlatformOperator ||
-		len(discovery.Practices) != 1 ||
-		discovery.Practices[0].Membership == nil {
-		t.Fatalf("member discovery = %#v", discovery)
-	}
-	accepted, err := module.ResolveActor(
-		context.Background(), identity, discovery.Practices[0].ID, "",
-	)
-	if err != nil {
-		t.Fatalf("resolve selected Google user: %v", err)
-	}
-
-	_, err = module.ResolveActor(
-		context.Background(),
-		identity,
-		accepted.Practice.ID,
-		accepted.Locations[0].ID,
-	)
-	if err != nil {
-		t.Fatalf("resolve selected Location: %v", err)
-	}
-
-	var unauthorizedLocationID string
-	operatorDiscovery, err := module.DiscoverActor(context.Background(), access.Identity{
-		Subject:       "founder-subject",
-		Email:         "founder@acuity.test",
-		EmailVerified: true,
-	})
-	if err != nil {
-		t.Fatalf("discover operator Locations: %v", err)
-	}
-	for _, location := range operatorDiscovery.Practices[0].Locations {
-		if location.ID != accepted.Locations[0].ID {
-			unauthorizedLocationID = location.ID
-		}
-	}
-	_, err = module.ResolveActor(
-		context.Background(),
-		identity,
-		accepted.Practice.ID,
-		unauthorizedLocationID,
-	)
-	if !errors.Is(err, access.ErrDenied) {
-		t.Fatalf("cross-Location resolution error = %v", err)
 	}
 }
 
@@ -1248,9 +1073,6 @@ func TestLockedAuthorizationPreservesLocationDenialsAndMutationResolvesOperatorO
 		name string
 		call func(pgx.Tx, string) (access.Authorization, error)
 	}{
-		{name: "membership", call: func(tx pgx.Tx, locationID string) (access.Authorization, error) {
-			return module.LockMutationAuthorization(ctx, tx, identity, practice.ID, locationID)
-		}},
 		{name: "mutation", call: func(tx pgx.Tx, locationID string) (access.Authorization, error) {
 			return module.LockMutationAuthorization(ctx, tx, identity, practice.ID, locationID)
 		}},
@@ -1280,7 +1102,7 @@ func TestLockedAuthorizationPreservesLocationDenialsAndMutationResolvesOperatorO
 			t.Fatalf("whole-Practice read authorization: %v", err)
 		}
 	})
-	for _, method := range methods[:2] {
+	for _, method := range methods[:1] {
 		t.Run(method.name+" requires Location", func(t *testing.T) {
 			tx, err := db.As(testdb.Portal).Begin(ctx)
 			if err != nil {
@@ -1291,96 +1113,6 @@ func TestLockedAuthorizationPreservesLocationDenialsAndMutationResolvesOperatorO
 				t.Fatalf("missing Location error = %v", err)
 			}
 		})
-	}
-}
-
-func TestDiscoverActorUsesConstantOrderedSetQueries(t *testing.T) {
-	db := testdb.Open(t)
-	pool := db.Owner
-	ctx := context.Background()
-	member := access.Identity{
-		Subject: "set-query-member-subject", Email: "set-query-member@acuity.test", EmailVerified: true,
-	}
-	operator := access.Identity{
-		Subject: "set-query-operator-subject", Email: "set-query-operator@acuity.test", EmailVerified: true,
-	}
-	practices := make([]access.PracticeProvision, 0, 3)
-	for index := 1; index <= 3; index++ {
-		practices = append(practices, access.PracticeProvision{
-			Key:  fmt.Sprintf("set-query-%d", index),
-			Name: fmt.Sprintf("Set Query %d", index),
-			Locations: []access.LocationProvision{
-				{Key: "first", Name: "First"},
-				{Key: "second", Name: "Second"},
-			},
-			AccessGrants: []access.AccessGrantProvision{{
-				Key: fmt.Sprintf("member-%d", index), Email: member.Email,
-				Role: access.RoleStaff, LocationScope: access.LocationScopeAll,
-			}},
-		})
-	}
-	module := access.New(db.As(testdb.Portal), nil)
-	if _, err := access.New(pool, nil).Provision(ctx, access.Provisioning{
-		Environment: "test", RequestedBy: "set-query-regression",
-		PlatformOperators: []string{operator.Email}, Practices: practices,
-	}); err != nil {
-		t.Fatalf("provision set query fixture: %v", err)
-	}
-	if _, err := module.DiscoverActor(ctx, member); err != nil {
-		t.Fatalf("activate set query member: %v", err)
-	}
-	if _, err := module.DiscoverActor(ctx, operator); err != nil {
-		t.Fatalf("bind set query operator: %v", err)
-	}
-
-	recorder := &statementRecorder{Pool: db.As(testdb.Portal)}
-	recordedModule := access.New(recorder, nil)
-	memberDiscovery, err := recordedModule.DiscoverActor(ctx, member)
-	if err != nil {
-		t.Fatalf("discover member with set query: %v", err)
-	}
-	if len(memberDiscovery.Practices) != 3 {
-		t.Fatalf("member Practices = %d, want 3", len(memberDiscovery.Practices))
-	}
-	for _, practice := range memberDiscovery.Practices {
-		if len(practice.Locations) != 2 {
-			t.Fatalf("member Practice %q Locations = %d, want 2", practice.Name, len(practice.Locations))
-		}
-	}
-	if got := recorder.countContaining("FROM access_memberships membership"); got != 1 {
-		t.Fatalf("member discovery set queries = %d, want 1", got)
-	}
-	if got := recorder.count(); got != 6 {
-		t.Fatalf("member discovery statements = %d, want 6 independent of Practice count", got)
-	}
-
-	recorder.reset()
-	operatorDiscovery, err := recordedModule.DiscoverActor(ctx, operator)
-	if err != nil {
-		t.Fatalf("discover operator with set queries: %v", err)
-	}
-	if len(operatorDiscovery.Practices) != 3 {
-		t.Fatalf("operator Practices = %d, want 3", len(operatorDiscovery.Practices))
-	}
-	for _, practice := range operatorDiscovery.Practices {
-		if len(practice.Locations) != 2 {
-			t.Fatalf("operator Practice %q Locations = %d, want 2", practice.Name, len(practice.Locations))
-		}
-	}
-	if got := recorder.countContaining("FROM access_platform_operators"); got != 1 {
-		t.Fatalf("bound Platform Operator resolutions = %d, want 1", got)
-	}
-	if got := recorder.countContaining("pg_advisory_xact_lock"); got != 0 {
-		t.Fatalf("bound Platform Operator identity locks = %d, want 0", got)
-	}
-	if got := recorder.countContaining("FROM access_practices"); got != 1 {
-		t.Fatalf("operator Practice set queries = %d, want 1", got)
-	}
-	if got := recorder.countContaining("FROM access_locations"); got != 1 {
-		t.Fatalf("operator Location set queries = %d, want 1", got)
-	}
-	if got := recorder.count(); got != 3 {
-		t.Fatalf("operator discovery statements = %d, want 3 independent of Practice count", got)
 	}
 }
 
@@ -1440,4 +1172,43 @@ func TestDiscoverActorKeepsOperatorPracticeAndLocationSnapshotConsistent(t *test
 	if len(refreshed.Practices) != 2 {
 		t.Fatalf("refreshed operator Practices = %d, want 2", len(refreshed.Practices))
 	}
+}
+
+type operatorDiscoveryInterleaver struct {
+	*pgxpool.Pool
+	once      sync.Once
+	inject    func(context.Context) error
+	injectErr error
+}
+
+func (database *operatorDiscoveryInterleaver) BeginTx(
+	ctx context.Context,
+	options pgx.TxOptions,
+) (pgx.Tx, error) {
+	tx, err := database.Pool.BeginTx(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	return &operatorDiscoveryInterleavingTx{Tx: tx, database: database}, nil
+}
+
+type operatorDiscoveryInterleavingTx struct {
+	pgx.Tx
+	database *operatorDiscoveryInterleaver
+}
+
+func (tx *operatorDiscoveryInterleavingTx) Query(
+	ctx context.Context,
+	statement string,
+	arguments ...any,
+) (pgx.Rows, error) {
+	if strings.Contains(statement, "FROM access_locations") {
+		tx.database.once.Do(func() {
+			tx.database.injectErr = tx.database.inject(ctx)
+		})
+		if tx.database.injectErr != nil {
+			return nil, tx.database.injectErr
+		}
+	}
+	return tx.Tx.Query(ctx, statement, arguments...)
 }

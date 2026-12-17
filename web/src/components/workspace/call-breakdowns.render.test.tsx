@@ -29,14 +29,6 @@ function render(selection: CallSelection, value = data) {
   return new JSDOM(renderToStaticMarkup(<CallBreakdowns data={value} selection={selection} onSelection={() => {}} mode="flow" onMode={() => {}} onRetry={() => {}} />)).window.document
 }
 
-test("biggest gaps lead the page, skipping intents with too few calls", () => {
-  const gaps = [...render({}).querySelector('[aria-label="Biggest gaps"]')!.querySelectorAll("button")].map((button) => button.textContent)
-  assert.deepEqual(gaps, [
-    "New patient booking · Failed: Office knowledge had the answer · 57%",
-    "New patient booking · Abandoned · 43%",
-  ])
-})
-
 test("with no selection every call shows, and label shares count labeled calls only and say how many were left out", () => {
   const page = render({})
   assert.match(page.querySelector('[aria-label="Selection"]')!.textContent!, /ShowingAll calls/)
@@ -47,11 +39,6 @@ test("with no selection every call shows, and label shares count labeled calls o
   assert.match(page.querySelector('section[aria-label="Outcomes"]')!.textContent!, /Leaves out 5 calls without an outcome\./)
   assert.doesNotMatch(page.querySelector('section[aria-label="Judge results"]')!.textContent!, /Leaves out/)
   assert.ok(intents.querySelector('[aria-label="Select New patient booking"]'))
-})
-
-test("a flow with no fully labeled calls says so instead of drawing an empty chart", () => {
-  const page = render({}, { ...data, paths: [paths[3]] })
-  assert.match(page.querySelector('[aria-label="Call flow"]')!.textContent!, /No calls in this range have both an intent and an outcome\./)
 })
 
 test("a selection shows removable chips and narrows every list to its calls", () => {

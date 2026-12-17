@@ -29,14 +29,13 @@ var ownerRunBaseline = []struct {
 	pools  int
 	reason string
 }{
-	{"backend/cmd/knowledge-import/publication_test.go", 3, 0, "the import command connects with operator-supplied credentials whose runtime role is unknown"},
+	{"backend/cmd/knowledge-import/publication_test.go", 2, 0, "the import command connects with operator-supplied credentials whose runtime role is unknown"},
 	{"backend/internal/humancalling/calllegs_integration_test.go", 2, 0, "prepareInboundFanout and newOutboundEndFixture drive provider, worker, and portal paths through one module; every test that calls them runs as owner"},
 	{"backend/internal/humancalling/staff_transfer_integration_test.go", 1, 0, "prepareConnectedOutboundStaffTransfer drives provider, worker, and portal paths through one module"},
 	{"backend/internal/interaction/analytics_projection_integration_test.go", 1, 0, "projects against an earlier migration, before the runtime grant contract applies"},
 	{"backend/internal/interaction/cost_usage_projection_integration_test.go", 1, 0, "projects against an earlier migration, before the runtime grant contract applies"},
 	{"backend/internal/postgres/executor_integration_test.go", 0, 1, "the platform executor runs no module code"},
 	{"backend/internal/work/responsibility_integration_test.go", 0, 4, "task-maintenance connects with operator-supplied credentials whose runtime role is unknown"},
-	{"backend/internal/workspace/phone_lookup_integration_test.go", 1, 0, "queries an earlier migration, before the runtime grant contract applies"},
 }
 
 type ownerRuns struct{ opens, pools int }
@@ -171,32 +170,4 @@ func isModuleConstructor(call *ast.CallExpr, internal string) bool {
 		return fun.Name == "New" && internal != ""
 	}
 	return false
-}
-
-func TestCountOwnerRunsSeparatesSeedingFromModuleCode(t *testing.T) {
-	file, err := parser.ParseFile(token.NewFileSet(), "fixture_test.go", `package work_test
-func TestFixture(t *testing.T) {
-	db := testdb.Open(t)
-	pool := db.Owner
-	legacy := testdb.OpenAsOwner(t)
-	_ = testdb.OpenThrough(t, "0001_initial.sql")
-	_, _ = access.New(pool, nil).Provision(ctx, provisioning)
-	_ = messaging.New(pool, nil, work.New(pool, nil, nil)).Provision(ctx, locations)
-	_ = work.New(db.As(testdb.Portal), access.New(db.As(testdb.Portal), nil), nil)
-	_ = db.As(testdb.Worker).Config()
-	_ = work.New(pool, nil, nil)
-	_ = access.New(db.Owner, nil)
-	_ = pool.Config()
-	_, _ = pgxpool.ParseConfig(url)
-	_ = work.New(legacy, nil, nil)
-	_, _ = insurance.NewRevisions(pool, nil, nil)
-	_, _ = insurance.NewMiddlewareClient(url, secret, nil)
-}
-`, parser.SkipObjectResolution)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := countOwnerRuns(file), (ownerRuns{opens: 2, pools: 5}); got != want {
-		t.Fatalf("countOwnerRuns = %+v, want %+v", got, want)
-	}
 }

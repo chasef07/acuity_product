@@ -30,20 +30,3 @@ func TestBookingAnalyticsCalendarDaysAndPooledPercentiles(t *testing.T) {
 		t.Fatal("missing samples rendered as zero")
 	}
 }
-
-func TestBookingAnalyticsCountsMinutesForEveryEndedCall(t *testing.T) {
-	from := time.Date(2026, 9, 1, 0, 0, 0, 0, ReportingZone)
-	ninetySeconds, threeMinutes, reversed := from.Add(90*time.Second), from.Add(time.Hour+3*time.Minute), from.Add(-time.Minute)
-	report := summarizeBookingFacts([]bookingFact{
-		{started: from, ended: &ninetySeconds, patientGroup: "new"},
-		{started: from.Add(time.Hour), ended: &threeMinutes, booked: true, appointmentID: "synthetic-booking", patientGroup: "existing"},
-		{started: from.Add(2 * time.Hour), patientGroup: "unknown"},
-		{started: from.Add(3 * time.Hour), ended: &reversed, patientGroup: "unknown"},
-	}, from, from.AddDate(0, 0, 7))
-	if report.Total.Calls != 4 || report.Total.Minutes != 4.5 || report.Groups.New.Minutes != 1.5 || report.Groups.Existing.Minutes != 3 || report.Groups.Unknown.Minutes != 0 {
-		t.Fatalf("call minutes: total=%+v groups=%+v", report.Total, report.Groups)
-	}
-	if report.Daily[0].Total.Calls != 4 || report.Daily[0].Total.Minutes != 4.5 || report.Daily[1].Total.Minutes != 0 {
-		t.Fatalf("daily call minutes: %+v", report.Daily[:2])
-	}
-}

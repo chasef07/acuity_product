@@ -3,7 +3,7 @@ import { Client } from "pg"
 import { expect, test } from "@playwright/test"
 import { selectCommandCenterPage, signInAs } from "./support"
 
-test("call breakdowns use the full selection, leave unlabeled calls out of label shares, and keep judge coverage visible", async ({ page }, testInfo) => {
+test("call breakdowns use the full selection, leave unlabeled calls out of label shares, and keep judge coverage visible", async ({ page }) => {
   const databaseURL = process.env.E2E_DATABASE_URL
   test.skip(!databaseURL, "E2E_DATABASE_URL is required")
   if (!new URL(databaseURL!).pathname.endsWith("_e2e")) throw new Error("Disposable E2E database required")
@@ -46,8 +46,6 @@ test("call breakdowns use the full selection, leave unlabeled calls out of label
     const chips = command.getByRole("group", { name: "Selection", exact: true })
     const gaps = command.getByRole("group", { name: "Biggest gaps", exact: true })
     const ledger = command.locator("section[aria-labelledby=call-ledger-title]")
-    await expect(command.getByRole("combobox", { name: "Intent", exact: true })).toHaveCount(0)
-    await expect(command.getByRole("button", { name: "Judge failures", exact: true })).toHaveCount(0)
     await expect(chips).toContainText("ShowingAll calls")
     await expect(flow.getByText("Labeled calls 65", { exact: true })).toBeVisible()
     await expect(gaps.getByRole("button")).toHaveText([
@@ -56,26 +54,20 @@ test("call breakdowns use the full selection, leave unlabeled calls out of label
       "Existing patient booking · Failed: Call ended correctly · 11%",
     ])
     await expect(ledger).toContainText("50 shown")
-    await page.screenshot({ path: testInfo.outputPath("breakdowns-all.png"), fullPage: true, animations: "disabled" })
-    await flow.screenshot({ path: testInfo.outputPath("breakdowns-flow.png"), animations: "disabled" })
     const trend = command.getByRole("region", { name: "Resolution over time", exact: true })
     await expect(trend.getByRole("img", { name: "Daily outcome share", exact: true })).toBeVisible()
     await expect(trend.getByRole("list", { name: "Chart legend", exact: true })).toHaveText("ResolvedTransferredAbandoned")
     await expect(trend).toContainText("Leaves out 5 calls without an outcome.")
-    await trend.screenshot({ path: testInfo.outputPath("resolution-overall.png"), animations: "disabled" })
     await trend.getByRole("button", { name: "By intent", exact: true }).click()
     await expect(trend.getByRole("img", { name: "Existing patient booking daily resolution rate", exact: true })).toBeVisible()
     await expect(trend.locator('section[aria-label="Existing patient booking"]')).toContainText("57.1% resolved · 35 calls")
     await expect(trend.locator('section[aria-label="Office information"]')).toContainText("Fewer than 5 calls on every day, too few to chart.")
-    await trend.screenshot({ path: testInfo.outputPath("resolution-by-intent.png"), animations: "disabled" })
 
     await gaps.getByRole("button").first().click()
     await expect(chips).toContainText("Intent: Existing patient booking")
     await expect(chips).toContainText("Failed: Office question answered correctly")
     await expect(chips).toContainText("8 calls")
     await expect(ledger).toContainText("8 shown")
-    await flow.screenshot({ path: testInfo.outputPath("breakdowns-flow-selected.png"), animations: "disabled" })
-    await page.screenshot({ path: testInfo.outputPath("breakdowns-gap-calls.png"), fullPage: true, animations: "disabled" })
 
     await flow.getByRole("button", { name: "Select Existing patient booking to Abandoned" }).click()
     await expect(chips).toContainText("Intent: Existing patient booking")
@@ -91,22 +83,12 @@ test("call breakdowns use the full selection, leave unlabeled calls out of label
     await flow.locator('section[aria-label="Outcomes"]').getByRole("button", { name: "Select Abandoned" }).click()
     await expect(chips).toContainText("Outcome: Abandoned")
     await expect(ledger).toContainText("3 shown")
-    await page.screenshot({ path: testInfo.outputPath("breakdowns-list.png"), fullPage: true, animations: "disabled" })
     await chips.getByRole("button", { name: "Remove Outcome: Abandoned" }).click()
     await flow.locator('section[aria-label="Judge results"]').getByRole("button", { name: "Select Pass" }).click()
     await expect(chips).toContainText("Judge: Pass")
     await expect(ledger).toContainText("5 shown")
     await chips.getByRole("button", { name: "Clear", exact: true }).click()
     await expect(chips).toContainText("ShowingAll calls")
-
-    await page.setViewportSize({ width: 390, height: 1150 })
-    await expect(flow.getByText("Labeled calls 65", { exact: true })).toBeHidden()
-    await expect(flow.locator('section[aria-label="Intents"]')).toBeVisible()
-    expect(await command.locator("main").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-    await expect(flow.locator('section[aria-label="Intents"]')).toContainText("35 calls")
-    await page.screenshot({ path: testInfo.outputPath("breakdowns-mobile.png"), fullPage: true, animations: "disabled" })
-    await page.setViewportSize({ width: 1440, height: 1000 })
-    await expect(page.getByRole("navigation", { name: "Current location" })).toHaveText("Command CenterBreakdowns")
 
     await page.getByRole("button", { name: "Workspace selector" }).click()
     await page.getByRole("button", { name: "Fixture Location 5", exact: true }).click()

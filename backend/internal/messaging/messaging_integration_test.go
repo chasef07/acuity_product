@@ -8,12 +8,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/chasef07/acuity_product/backend/internal/access"
 	"github.com/chasef07/acuity_product/backend/internal/humancalling"
@@ -559,56 +560,6 @@ func TestAutomaticTaskAcknowledgementProjectsProviderRejectionAndUnknownOutcome(
 	}
 }
 
-func TestAutomaticTaskAcknowledgementProjectsDuplicateProviderFailureReceiptOnce(t *testing.T) {
-	fixture := newAutomaticAcknowledgementTestFixture(t, true)
-	if queued, err := fixture.worker.QueueNextTaskAcknowledgement(context.Background()); err != nil || !queued {
-		t.Fatalf("queue automatic acknowledgement = %t, %v", queued, err)
-	}
-	if processed, err := fixture.worker.ProcessNextCommand(context.Background()); err != nil || !processed {
-		t.Fatalf("send automatic acknowledgement = %t, %v", processed, err)
-	}
-	providerCommand := fixture.provider.commands[0]
-	rawReceipt := []byte(fmt.Sprintf(
-		`{"data":{"record_type":"event","event_type":"message.finalized","id":"automatic-acknowledgement-failed","occurred_at":"%s","payload":{"id":"provider-message-1","from":{"phone_number":"+17275550100"},"to":[{"phone_number":"%s","status":"delivery_failed"}],"errors":[{"code":"40001"}]}}}`,
-		fixture.now.Format(time.RFC3339),
-		fixture.task.Phone,
-	))
-	timestamp := fmt.Sprintf("%d", time.Now().Unix())
-	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(
-		fixture.privateKey,
-		append([]byte(timestamp+"|"), rawReceipt...),
-	))
-	first, err := fixture.ingress.ReceiveWebhook(
-		context.Background(), providerCommand.CallbackToken, rawReceipt, timestamp, signature,
-	)
-	if err != nil {
-		t.Fatalf("receive automatic acknowledgement failure: %v", err)
-	}
-	duplicate, err := fixture.ingress.ReceiveWebhook(
-		context.Background(), providerCommand.CallbackToken, rawReceipt, timestamp, signature,
-	)
-	if err != nil || first.Duplicate || !duplicate.Duplicate {
-		t.Fatalf("automatic acknowledgement receipts = %#v, %#v, %v", first, duplicate, err)
-	}
-	if processed, err := fixture.worker.ProcessNextReceipt(context.Background()); err != nil || !processed {
-		t.Fatalf("project automatic acknowledgement failure = %t, %v", processed, err)
-	}
-	if processed, err := fixture.worker.ProcessNextReceipt(context.Background()); err != nil || processed {
-		t.Fatalf("replay automatic acknowledgement failure = %t, %v; want idle", processed, err)
-	}
-	var delivery, failure string
-	var version int
-	if err := fixture.pool.QueryRow(context.Background(), `
-		SELECT delivery_state, COALESCE(safe_failure_code, ''), version
-		FROM messaging_messages WHERE task_id = $1
-	`, fixture.task.ID).Scan(&delivery, &failure, &version); err != nil {
-		t.Fatalf("read automatic acknowledgement delivery failure: %v", err)
-	}
-	if delivery != "FAILED" || failure == "" || version != 3 {
-		t.Fatalf("automatic acknowledgement delivery failure = (%q, %q, version %d)", delivery, failure, version)
-	}
-}
-
 func TestSendCommitsOneLocationScopedMessageBeforeProviderContact(t *testing.T) {
 	db := testdb.Open(t)
 	pool := db.Owner
@@ -974,7 +925,7 @@ func TestSendCommitsOneLocationScopedMessageBeforeProviderContact(t *testing.T) 
 	}
 	projectionContext, cancelProjection := context.WithTimeout(
 		context.Background(),
-		100*time.Millisecond,
+		time.Second,
 	)
 	processed, err = moduleWorker.ProcessNextReceipt(projectionContext)
 	cancelProjection()

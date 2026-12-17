@@ -2,10 +2,8 @@ package migrations_test
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/chasef07/acuity_product/backend/internal/testdb"
 	"github.com/jackc/pgx/v5"
@@ -57,22 +55,13 @@ func TestAnEnqueuedProviderReceiptNotifiesTheWorkerOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	wakes := func() int {
-		count := 0
-		for {
-			waitContext, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
-			notification, err := listener.WaitForNotification(waitContext)
-			cancel()
-			if errors.Is(err, context.DeadlineExceeded) || (err != nil && waitContext.Err() != nil) {
-				return count
-			}
-			if err != nil {
-				t.Fatalf("wait for worker wake: %v", err)
-			}
+		notifications := testdb.DrainNotifications(t, listener, "acuity_worker_wake")
+		for _, notification := range notifications {
 			if notification.Payload != "" {
 				t.Fatalf("worker wake payload = %q, want none", notification.Payload)
 			}
-			count++
 		}
+		return len(notifications)
 	}
 	enqueue := func() {
 		t.Helper()

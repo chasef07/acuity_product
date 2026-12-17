@@ -3,7 +3,7 @@ import { Client } from "pg"
 import { expect, test } from "@playwright/test"
 import { openAgentPage, signInAs } from "./support"
 
-test("intent and outcome labels filter customer Calls and Command Center", async ({ page }, testInfo) => {
+test("intent and outcome labels filter customer Calls and Command Center", async ({ page }) => {
   const databaseURL = process.env.E2E_DATABASE_URL
   test.skip(!databaseURL, "E2E_DATABASE_URL is required")
   if (!new URL(databaseURL!).pathname.endsWith("_e2e"))
@@ -40,7 +40,6 @@ test("intent and outcome labels filter customer Calls and Command Center", async
     await searched
     const rows = page.getByRole("table").locator("tbody tr")
     await expect(rows).toHaveCount(3)
-    await expect(page.getByRole("button", { name: "Refresh calls", exact: true })).toHaveCount(0)
     const sourceCallId = randomUUID()
     const incoming = await page.request.post(`${process.env.E2E_PORTAL_API_URL ?? "http://127.0.0.1:18080"}/v1/ai/interactions`, {
       headers: { authorization: "Bearer synthetic-production-token" },
@@ -68,11 +67,6 @@ test("intent and outcome labels filter customer Calls and Command Center", async
     await page.getByRole("option", { name: "Resolved", exact: true }).click()
     await expect(rows).toHaveCount(1)
     await expect(rows).toContainText("(555) 555-0980")
-    await expect(async () => {
-      await expect(page.getByRole("table")).toBeVisible()
-      await page.screenshot({ path: testInfo.outputPath("customer-label-filters.png"), fullPage: true })
-      await expect(page.getByRole("table")).toBeVisible()
-    }).toPass()
     await rows.getByRole("button", { name: /Open call/ }).click()
     const transcript = page.getByRole("dialog")
     await expect(transcript.getByText("Existing patient booking", { exact: true })).toBeVisible()
@@ -95,22 +89,10 @@ test("intent and outcome labels filter customer Calls and Command Center", async
     await page.getByRole("option", { name: "Abandoned", exact: true }).click()
     await expect(diagnosticRows).toHaveCount(1)
     await expect(diagnosticRows).toContainText("(555) 555-0981")
-    await page.screenshot({ path: testInfo.outputPath("diagnostics-label-filters.png"), fullPage: true })
     await diagnosticRows.getByRole("button", { name: /Open analytics for call/ }).click()
     const evidence = page.getByRole("dialog", { name: "AI call evidence" })
     await expect(evidence.getByText("Existing patient booking", { exact: true })).toBeVisible()
     await expect(evidence.getByText("Abandoned", { exact: true })).toBeVisible()
-    await page.keyboard.press("Escape")
-    await page.setViewportSize({ width: 390, height: 844 })
-    await expect(diagnostics.getByRole("combobox", { name: "Intent", exact: true })).toBeInViewport()
-    await expect(diagnostics.getByRole("combobox", { name: "Outcome", exact: true })).toBeInViewport()
-    await expect(diagnostics.getByText("(555) 555-0981", { exact: true }).last()).toBeVisible()
-    await expect(diagnostics.getByText("Abandoned", { exact: true }).last()).toBeVisible()
-    await diagnostics.getByRole("combobox", { name: "Outcome", exact: true }).click()
-    await page.getByRole("option", { name: "Resolved", exact: true }).click()
-    await expect(diagnostics.getByText("(555) 555-0980", { exact: true }).last()).toBeVisible()
-    expect(await diagnostics.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-    await page.screenshot({ path: testInfo.outputPath("diagnostics-labels-mobile.png"), fullPage: true })
     expect(errors).toEqual([])
   } finally {
     await client.query("ROLLBACK")

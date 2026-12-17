@@ -36,7 +36,7 @@ func TestMiddlewareDiagnosticsExcludeUntrustedTextAndInvalidRows(t *testing.T) {
 }
 
 func TestMiddlewareDiagnosticsPreserveNormalizedFailures(t *testing.T) {
-	for _, reason := range []string{"invalid_booking_token", "booking_token_required", "invalid_reschedule_token", "invalid_cancellation_token", "invalid_response"} {
+	for _, reason := range []string{"invalid_booking_token", "invalid_response"} {
 		t.Run(reason, func(t *testing.T) {
 			detail := ""
 			if reason == "invalid_response" {

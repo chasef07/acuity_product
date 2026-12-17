@@ -2,7 +2,6 @@ package postgres_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -15,8 +14,9 @@ import (
 
 func TestExecutorOwnsTransactionDeadlineAndRelease(t *testing.T) {
 	pool := openExecutorPool(t, 1)
-	executor := newTestExecutor(t, pool, 20*time.Millisecond, 80*time.Millisecond, 60*time.Millisecond)
-	if _, err := executor.Exec(context.Background(), `CREATE TEMP TABLE executor_probe (value integer)`); err != nil {
+	executor := newTestExecutor(t, pool, 10*time.Second, 30*time.Second, time.Second)
+	unhurried := newTestExecutor(t, pool, 10*time.Second, 30*time.Second, 10*time.Second)
+	if _, err := unhurried.Exec(context.Background(), `CREATE TEMP TABLE executor_probe (value integer)`); err != nil {
 		t.Fatalf("create probe: %v", err)
 	}
 
@@ -28,15 +28,15 @@ func TestExecutorOwnsTransactionDeadlineAndRelease(t *testing.T) {
 	if _, err := tx.Exec(context.Background(), `INSERT INTO executor_probe VALUES (1)`); err != nil {
 		t.Fatalf("insert probe: %v", err)
 	}
-	if _, err := tx.Exec(context.Background(), `SELECT pg_sleep(0.2)`); productpostgres.CauseOf(err) != productpostgres.CauseStatementTimeout {
+	if _, err := tx.Exec(context.Background(), `SELECT pg_sleep(30)`); productpostgres.CauseOf(err) != productpostgres.CauseStatementTimeout {
 		t.Fatalf("transaction statement cause = %q, want %q", productpostgres.CauseOf(err), productpostgres.CauseStatementTimeout)
 	}
-	if err := tx.Rollback(context.Background()); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+	if err := tx.Rollback(context.Background()); err != nil {
 		t.Fatalf("rollback transaction: %v", err)
 	}
 
 	var count int
-	if err := executor.QueryRow(context.Background(), `SELECT count(*) FROM executor_probe`).Scan(&count); err != nil {
+	if err := unhurried.QueryRow(context.Background(), `SELECT count(*) FROM executor_probe`).Scan(&count); err != nil {
 		t.Fatalf("query rollback result: %v", err)
 	}
 	if count != 0 {

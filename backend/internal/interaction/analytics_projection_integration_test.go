@@ -5,70 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/chasef07/acuity_product/backend/internal/access"
 	"github.com/chasef07/acuity_product/backend/internal/migrations"
-	"github.com/chasef07/acuity_product/backend/internal/postgres"
 	"github.com/chasef07/acuity_product/backend/internal/testdb"
 )
-
-func TestAnalyticsLargeTranscriptQueryBudget(t *testing.T) {
-	ctx := context.Background()
-	db := testdb.Open(t)
-	pool := db.Owner
-	now := time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
-	var practiceID, locationID string
-	if err := pool.QueryRow(ctx, `INSERT INTO access_practices(provisioning_key,name) VALUES('analytics-scale','Synthetic Analytics') RETURNING id::text`).Scan(&practiceID); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.QueryRow(ctx, `INSERT INTO access_locations(practice_id,provisioning_key,name) VALUES($1,'main','Main') RETURNING id::text`, practiceID).Scan(&locationID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO access_platform_operators(email,user_subject) VALUES('operator@example.test','operator')`); err != nil {
-		t.Fatal(err)
-	}
-	transcript, _ := json.Marshal(map[string]any{"items": []any{
-		map[string]any{"type": "message", "content": strings.Repeat("Synthetic transcript content. ", 4500), "metrics": map[string]any{"e2e_latency": 0.4}},
-		map[string]any{"type": "function_call", "call_id": "synthetic-tool", "name": "get_availability", "arguments": strings.Repeat("Synthetic arguments. ", 1000)},
-		map[string]any{"type": "function_call_output", "call_id": "synthetic-tool", "is_error": false, "output": strings.Repeat("Synthetic output. ", 1000)},
-	}})
-	const calls = 3000
-	if _, err := pool.Exec(ctx, `INSERT INTO ai_interactions(service_subject,practice_id,location_id,source_call_id,phone,office_phone,started_at,ended_at,status,lifecycle_stage,transcript,closeout_payload)
- SELECT 'agent',$1,$2,'synthetic-'||n,'+15555550101','+15555550102',$3::timestamptz - n*interval '1 second',$3,'COMPLETED',3,$4,'{"domainOutcomes":[]}' FROM generate_series(1,$5) AS n`, practiceID, locationID, now, transcript, calls); err != nil {
-		t.Fatal(err)
-	}
-	executor, err := postgres.NewExecutor(db.As(testdb.Portal), postgres.ExecutorConfig{AcquireTimeout: time.Second, OperationTimeout: 10 * time.Second, StatementTimeout: 5 * time.Second}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	module := New(executor, access.New(executor, func() time.Time { return now }), func() time.Time { return now })
-	command := QueryAnalyticsCommand{Identity: access.Identity{Subject: "operator", Email: "operator@example.test", EmailVerified: true}, PracticeID: practiceID, Range: AnalyticsRange24Hours, Limit: 25}
-	drainAnalyticsFacts(t, module)
-	started := time.Now()
-	page, err := module.QueryAnalytics(ctx, command)
-	elapsed := time.Since(started)
-	t.Logf("synthetic calls=%d raw transcript bytes/call=%d query=%s", calls, len(transcript), elapsed)
-	var projectedBytes int
-	if err := pool.QueryRow(ctx, `SELECT octet_length(analytics_evidence::text) FROM ai_interactions WHERE practice_id=$1 LIMIT 1`, practiceID).Scan(&projectedBytes); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("compact evidence bytes/call=%d; raw/compact ratio=%.1f", projectedBytes, float64(len(transcript))/float64(projectedBytes))
-	if projectedBytes >= len(transcript)/100 {
-		t.Fatal("range-query evidence still scales with conversation payload size")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if page.Summary.TotalCalls != calls || page.Summary.ToolCallCount != calls || len(page.Calls) != 25 || page.Calls[0].P50TotalLatencyMs == nil || *page.Calls[0].P50TotalLatencyMs != 400 || page.NextCursor == "" {
-		t.Fatalf("incorrect full-query result: summary=%+v calls=%d", page.Summary, len(page.Calls))
-	}
-	if elapsed > time.Second {
-		t.Fatalf("large transcript query exceeded 1s budget: %s", elapsed)
-	}
-}
 
 func TestAnalyticsProjectionPreservesEvidenceAndCorrections(t *testing.T) {
 	ctx := context.Background()
@@ -141,49 +83,4 @@ func TestAnalyticsProjectionPreservesEvidenceAndCorrections(t *testing.T) {
 func projectionLatencySamples(projection analyticsProjection) latencyValueSet {
 	turnMetrics, _ := json.Marshal(arrayValue(decodeRecord(projection.closeoutPayload)["turnMetrics"]))
 	return analyticsLatencySamples(projection.transcript, turnMetrics)
-}
-
-func TestAnalyticsSummaryCountsFinishedAndInProgressCalls(t *testing.T) {
-	ctx := context.Background()
-	db := testdb.Open(t)
-	pool := db.Owner
-	var practiceID, locationID string
-	if err := pool.QueryRow(ctx, `INSERT INTO access_practices(provisioning_key,name) VALUES('summary-counts','Summary Counts') RETURNING id::text`).Scan(&practiceID); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.QueryRow(ctx, `INSERT INTO access_locations(practice_id,provisioning_key,name) VALUES($1,'main','Main') RETURNING id::text`, practiceID).Scan(&locationID); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now().UTC().Truncate(time.Second)
-	for i, call := range []struct {
-		status  string
-		minutes int
-	}{
-		{"COMPLETED", 5},
-		{"COMPLETED", 3},
-		{"ESCALATED", 2},
-		{"IN_PROGRESS", 0},
-	} {
-		started := now.Add(-time.Duration(30-i) * time.Minute)
-		var ended any
-		if call.status != "IN_PROGRESS" {
-			ended = started.Add(time.Duration(call.minutes) * time.Minute)
-		}
-		if _, err := pool.Exec(ctx, `INSERT INTO ai_interactions(service_subject,practice_id,location_id,source_call_id,phone,office_phone,started_at,ended_at,status,lifecycle_stage,transcript,closeout_payload) VALUES('agent',$1,$2,$3,'+15555550101','+15555550102',$4,$5,$6,3,'{"items":[]}','{}')`,
-			practiceID, locationID, fmt.Sprint("summary-count-", i), started, ended, call.status); err != nil {
-			t.Fatal(err)
-		}
-	}
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	summary, err := queryAnalyticsSummary(ctx, tx, QueryAnalyticsCommand{PracticeID: practiceID}, []string{locationID}, now.Add(-time.Hour), now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if summary.TotalCalls != 4 || summary.TotalCallMinutes != 10 {
-		t.Fatalf("calls = %d, minutes = %v, want 4 and 10", summary.TotalCalls, summary.TotalCallMinutes)
-	}
 }

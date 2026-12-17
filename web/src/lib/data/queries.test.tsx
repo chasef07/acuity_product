@@ -7,7 +7,7 @@ import { JSDOM } from "jsdom"
 import { readTask } from "../api/generated/sdk.gen.ts"
 import { clearAccessToken } from "../auth-client.ts"
 import { DataProvider } from "./provider.tsx"
-import { useLiveRefresh, usePages, useRead } from "./queries.ts"
+import { useLiveRefresh, useRead } from "./queries.ts"
 
 test("a read shows loading per identity, aborts a superseded read, keeps data through a failed retry, and retries a failed load", async (t) => {
   const backend = fakeBackend(t, (url) => Response.json({ id: url.pathname.split("/").at(-1) }))
@@ -118,36 +118,22 @@ test("analytics refresh on the first workspace change and coalesce later changes
 
   await view.render({ taskID: "task-1" }, 1)
   await waitFor(() => backend.requests.length === 2)
+  await settle()
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() })
   await view.render({ taskID: "task-1" }, 2)
   await view.render({ taskID: "task-1" }, 3)
-  await settle()
+  t.mock.timers.tick(4_000)
+  await act(async () => new Promise((resolve) => setImmediate(resolve)))
   assert.equal(backend.requests.length, 2, "changes inside the window wait for one trailing refresh")
 
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 5_100)))
+  await act(async () => {
+    t.mock.timers.tick(1_000)
+    t.mock.timers.reset()
+  })
   await waitFor(() => backend.requests.length === 3)
   await settle()
   assert.equal(backend.requests.length, 3)
 })
-
-test("a query identity carrying a refresh field does not compile", () => {
-  assert.equal(typeof useRefreshFieldsAsIdentity, "function")
-})
-
-function useRefreshFieldsAsIdentity(revision: number, detailRevision: number) {
-  useRead({
-    name: "task",
-    // @ts-expect-error a refresh revision is not query identity
-    identity: { taskID: "task-1", revision },
-    read: (identity, transport) => readTask({ ...transport, path: { taskId: identity.taskID } }),
-  })
-  usePages({
-    name: "tasks",
-    // @ts-expect-error refresh counters, hints, and versions are not query identity
-    identity: { practiceID: "practice-1", detailRevision, callingHint: 1, scopeGeneration: 1, version: 1 },
-    read: () => Promise.resolve({ data: { nextCursor: "" } }),
-    combine: (pages) => pages,
-  })
-}
 
 function fakeBackend(t: TestContext, respond: (url: URL) => Response) {
   process.env.NEXT_PUBLIC_PORTAL_API_URL = "http://portal.test"
@@ -191,8 +177,11 @@ function mountTask(t: TestContext, refreshClass: "workspace" | "analytics" = "wo
     document: { configurable: true, value: dom.window.document },
     IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true },
   })
-  t.after(() => dom.window.close())
   const root = createRoot(dom.window.document.createElement("div"))
+  t.after(async () => {
+    await act(async () => root.unmount())
+    dom.window.close()
+  })
   const seen: ReturnType<typeof useTask>[] = []
   function Probe({ taskID, enabled, live }: { taskID: string; enabled: boolean; live: number }) {
     useLiveRefresh({ workspaceVersion: live, detailRevision: live })

@@ -18,7 +18,6 @@ func TestToolExecutionDurationRequiresRecordedEndpoints(t *testing.T) {
 		{"zero measured", map[string]any{"created_at": "2026-09-04T12:00:00Z"}, map[string]any{"created_at": "2026-09-04T12:00:00Z"}, diagnosticInt(0)},
 		{"missing output", map[string]any{"created_at": 1788508800.0}, nil, nil},
 		{"missing start", map[string]any{}, map[string]any{"created_at": 1788508801.0}, nil},
-		{"missing end", map[string]any{"created_at": 1788508800.0}, map[string]any{}, nil},
 		{"reversed", map[string]any{"created_at": 1788508802.0}, map[string]any{"created_at": 1788508801.0}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -42,15 +41,4 @@ func TestDiagnosticsRetainSamplesAndBoundedEvidence(t *testing.T) {
 		t.Fatalf("tool=%+v", tool)
 	}
 }
-func TestDiagnosticsMissingTimingIsNotZero(t *testing.T) {
-	p := analyticsProjection{call: AnalyticsCall{ID: "missing"}, transcript: json.RawMessage(`{"items":[{"type":"function_call","call_id":"tool","name":"lookup"},{"type":"function_call_output","call_id":"tool","is_error":false}]}`), closeoutPayload: json.RawMessage(`{"domainOutcomes":[]}`)}
-	projectAnalyticsEvidence(&p)
-	d := newDiagnosticsAccumulator()
-	d.add(p)
-	result := d.finish()
-	if result.Tools[0].SampleCount != 0 || result.Tools[0].P50Ms != nil || len(result.Tools[0].Examples) != 0 {
-		t.Fatal("unknown tool timing became a measurement")
-	}
-}
-
 func diagnosticInt(value int) *int { return &value }

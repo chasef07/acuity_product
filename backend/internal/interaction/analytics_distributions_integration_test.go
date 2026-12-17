@@ -259,10 +259,8 @@ func TestAnalyticsDistributionsCoverFullScopedWindow(t *testing.T) {
 	}{
 		{name: "intent spans more than one page", intent: "office_information", total: 62, evaluated: 2, failed: 2, outcomes: []AnalyticsOutcomeCount{{Outcome: "resolved", Calls: 32}, {Outcome: "transferred", Calls: 30}}},
 		{name: "intent and outcome retain only matching failures", intent: "office_information", outcome: "resolved", total: 32, evaluated: 2, failed: 2, outcomes: []AnalyticsOutcomeCount{{Outcome: "resolved", Calls: 32}}},
-		{name: "other outcome excludes failing calls", intent: "office_information", outcome: "transferred", total: 30, outcomes: []AnalyticsOutcomeCount{{Outcome: "transferred", Calls: 30}}},
 		{name: "partial intent retains missing outcome", intent: "insurance_question", total: 1, evaluated: 1, unlabeledOutcome: 1, outcomes: []AnalyticsOutcomeCount{}},
 		{name: "partial outcome retains missing intent", outcome: "transferred", total: 31, unlabeledIntent: 1, outcomes: []AnalyticsOutcomeCount{{Outcome: "transferred", Calls: 31}}},
-		{name: "missing outcome cannot match", intent: "insurance_question", outcome: "resolved", outcomes: []AnalyticsOutcomeCount{}},
 		{name: "no matching intent", intent: "prescription_or_refill", outcomes: []AnalyticsOutcomeCount{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

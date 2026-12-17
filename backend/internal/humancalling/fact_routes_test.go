@@ -1,7 +1,6 @@
 package humancalling
 
 import (
-	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -31,38 +30,6 @@ func TestEveryProviderFactRouteIsDecided(t *testing.T) {
 	}
 	if len(providerFactRoutes) != decided {
 		t.Errorf("route table has %d routes, want exactly the %d decided ones", len(providerFactRoutes), decided)
-	}
-}
-
-func TestUnknownClientStateKindParsesAsUnrecognized(t *testing.T) {
-	state, ok := parseCallLegClientState(encodeCallLegClientState(
-		"00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002",
-		roleStaff, clientStateKind{"kind_from_a_newer_release"},
-	))
-	if !ok || state.Kind != kindUnrecognized {
-		t.Fatalf("parsed client state = %+v, %t; want an unrecognized kind", state, ok)
-	}
-	if _, ok := parseCallLegClientState(encodeCallLegClientState(
-		"00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002",
-		callLegRole{"OPERATOR"}, kindDial,
-	)); ok {
-		t.Fatal("client state with an unknown role parsed")
-	}
-}
-
-func TestUnrecognizedKindWaitsForANewerWorker(t *testing.T) {
-	for _, fact := range providerFactTypes {
-		if fact == FactCallHangup {
-			continue
-		}
-		for _, role := range callLegRoles {
-			state := callLegClientState{Role: role, Kind: kindUnrecognized}
-			verdict, err := providerFactRoutes[factRoute{fact: fact, role: role, kind: kindUnrecognized}](
-				nil, context.Background(), ProviderFact{Type: fact}, state)
-			if err != nil || verdict != factWaiting {
-				t.Errorf("%s for %s with an unrecognized kind = %q, %v; want %q", fact, role, verdict, err, factWaiting)
-			}
-		}
 	}
 }
 

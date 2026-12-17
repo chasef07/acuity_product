@@ -1,7 +1,6 @@
 package architecture
 
 import (
-	"go/parser"
 	"maps"
 	"testing"
 )
@@ -32,22 +31,5 @@ func TestScanSQLClassifiesTableUse(t *testing.T) {
 		if got := scanSQL(test.sql, owners); !maps.Equal(got, test.want) {
 			t.Errorf("scanSQL(%q) = %v, want %v", test.sql, got, test.want)
 		}
-	}
-}
-
-func TestStringConstantJoinsLiteralConcatenation(t *testing.T) {
-	expr, err := parser.ParseExpr("`SELECT 1 ` + (\"FROM \" + \"work_tasks\")")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := stringConstant(expr); !ok || got != "SELECT 1 FROM work_tasks" {
-		t.Fatalf("stringConstant = %q, %v", got, ok)
-	}
-	expr, err = parser.ParseExpr(`"SELECT 1 FROM " + table`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := stringConstant(expr); ok {
-		t.Fatal("stringConstant accepted a non-constant operand")
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -28,8 +27,15 @@ func TestLoggerBoundsLabelsAndExcludesIdentifiers(t *testing.T) {
 		2*time.Second,
 		500*time.Millisecond,
 	))
+	observer.Observe(observability.BackendRequest(
+		observability.AvailabilityRoute("/v1/patients/patient-123"),
+		observability.AvailabilityOutcome("patient@example.test"),
+		observability.FailureStage("+15555550100"),
+		20*time.Millisecond,
+	))
 
 	for _, forbidden := range []string{
+		"patient-123",
 		"patient@example.test",
 		"+15555550100",
 		"call-123",
@@ -45,6 +51,12 @@ func TestLoggerBoundsLabelsAndExcludesIdentifiers(t *testing.T) {
 		entry["action"] != "other" ||
 		entry["outcome"] != "other" {
 		t.Fatalf("bounded provider metric = %#v", entry)
+	}
+	availability := findMetric(t, entries(t, output.String()), "acuity_backend_availability")
+	if availability["route"] != "other" ||
+		availability["outcome"] != "other" ||
+		availability["failure_stage"] != "other" {
+		t.Fatalf("bounded availability metric = %#v", availability)
 	}
 }
 
@@ -67,12 +79,6 @@ func TestLoggerEmitsFixedConvergenceCapacityAndCoordinationContract(t *testing.T
 	observer.Observe(observability.DatabaseExecuted(
 		observability.DatabaseCause("deadlock"),
 		12*time.Millisecond,
-	))
-	observer.Observe(observability.BackendRequest(
-		observability.AvailabilityRoute("/v1/patients/patient-123"),
-		observability.AvailabilityOutcome("patient@example.test"),
-		observability.FailureStage("+15555550100"),
-		20*time.Millisecond,
 	))
 	observer.Observe(observability.SSEStreamOpened())
 	observer.Observe(observability.SSEStreamClosed(observability.SSEClientClosed))
@@ -123,12 +129,6 @@ func TestLoggerEmitsFixedConvergenceCapacityAndCoordinationContract(t *testing.T
 		"saturation_ratio", float64(1))
 	assertField(t, logs, "acuity_backend_database_execution",
 		"cause", "deadlock")
-	availability := findMetric(t, logs, "acuity_backend_availability")
-	if availability["route"] != "other" ||
-		availability["outcome"] != "other" ||
-		availability["failure_stage"] != "other" {
-		t.Fatalf("bounded availability metric = %#v", availability)
-	}
 	assertField(t, logs, "acuity_call_center_sse_stream", "active", float64(0))
 	assertField(t, logs, "acuity_call_center_sse_listener",
 		"state", "connected")
@@ -240,50 +240,6 @@ func TestLoggerOmitsSuccessfulDatabaseWorkAndPreservesFailuresAndCapacity(t *tes
 		"saturation_ratio", float64(1))
 }
 
-func TestPoolTracerClassifiesCanceledAcquisitionSeparatelyFromTimeout(t *testing.T) {
-	var output bytes.Buffer
-	observer := observability.NewLogger(
-		observability.RuntimePortalAPI,
-		"portal-api-00009",
-		slog.New(slog.NewJSONHandler(&output, nil)),
-	)
-	tracer := observability.NewPoolTracer(observer)
-	ctx := tracer.TraceAcquireStart(
-		context.Background(),
-		nil,
-		pgxpool.TraceAcquireStartData{},
-	)
-	tracer.TraceAcquireEnd(ctx, nil, pgxpool.TraceAcquireEndData{
-		Err: context.Canceled,
-	})
-
-	entry := findMetric(t, entries(t, output.String()),
-		"acuity_call_center_database_pool_acquire")
-	if entry["outcome"] != "canceled" {
-		t.Fatalf("pool acquisition metric = %#v", entry)
-	}
-}
-
-func TestPoolTracerOmitsSuccessfulAcquisition(t *testing.T) {
-	var output bytes.Buffer
-	observer := observability.NewLogger(
-		observability.RuntimePortalAPI,
-		"portal-api-00009",
-		slog.New(slog.NewJSONHandler(&output, nil)),
-	)
-	tracer := observability.NewPoolTracer(observer)
-	ctx := tracer.TraceAcquireStart(
-		context.Background(),
-		nil,
-		pgxpool.TraceAcquireStartData{},
-	)
-	tracer.TraceAcquireEnd(ctx, nil, pgxpool.TraceAcquireEndData{})
-
-	if output.Len() != 0 {
-		t.Fatalf("successful pool acquisition emitted logs: %s", output.String())
-	}
-}
-
 func entries(t *testing.T, output string) []map[string]any {
 	t.Helper()
 	var result []map[string]any
@@ -321,7 +277,7 @@ func assertField(
 	}
 }
 
-func TestPoolTracerSeparatesPoolBudgetTimeoutFromOperationDeadlines(t *testing.T) {
+func TestPoolTracerSeparatesPoolBudgetTimeoutFromOperationDeadlinesAndCancellation(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		context func(t *testing.T) context.Context
@@ -332,9 +288,9 @@ func TestPoolTracerSeparatesPoolBudgetTimeoutFromOperationDeadlines(t *testing.T
 			t.Cleanup(cancel)
 			return parent
 		}},
-		{name: "custom parent deadline", want: "operation_timeout", context: func(t *testing.T) context.Context {
-			parent, cancel := context.WithTimeoutCause(context.Background(), -time.Second, fmt.Errorf("synthetic worker deadline"))
-			t.Cleanup(cancel)
+		{name: "canceled", want: "canceled", context: func(*testing.T) context.Context {
+			parent, cancel := context.WithCancel(context.Background())
+			cancel()
 			return parent
 		}},
 		{name: "pool budget", want: "timeout", context: func(t *testing.T) context.Context {

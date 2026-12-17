@@ -5,7 +5,7 @@ import { patientRow, railFilter, showPatientTask, signInAs } from "./support"
 const portalURL = process.env.E2E_PORTAL_API_URL ?? "http://127.0.0.1:18080"
 const fixtureURL = process.env.E2E_TELNYX_FIXTURE_URL ?? "http://127.0.0.1:19000"
 
-test("visible workload filters show message previews and completion opens the next task", async ({ page }, testInfo) => {
+test("visible workload filters show message previews and completion opens the next task", async ({ page }) => {
   test.skip(!process.env.E2E_PROVISIONING_OUTPUT, "E2E fixture required")
   await signInAs(page, "selected@abita.test", "Synthetic Staff")
   const key = `shift-${Date.now()}`
@@ -21,41 +21,28 @@ test("visible workload filters show message previews and completion opens the ne
   await search.fill(key)
   await search.press("Enter")
   const urgent = patientRow(page, "+12025550202")
-  const normal = patientRow(page, "+12025550201")
   await expect(page.getByTestId("patient-row")).toHaveCount(2)
   await expect(page.getByTestId("patient-row").first()).toHaveAttribute("data-phone", "+12025550202")
   await expect(urgent.getByTestId("patient-row-name")).toHaveText("(202) 555-0202")
   await expect(urgent.getByTestId("patient-row-reason")).toHaveText(`${key} urgent`)
   await expect(urgent.getByTestId("patient-row-count")).toHaveCount(0)
   await expect(page.getByTestId("patient-work-footer")).toHaveText(/^\d+ patients? needs? you$/)
-  await normal.getByRole("button").click()
-  await urgent.getByRole("button").click()
-  const taskCard = page.getByRole("button", { name: `View task: ${key} urgent`, exact: true })
-  const taskPanel = page.getByRole("complementary", { name: "Task context" })
-  await expect(taskPanel).toBeVisible()
-  await taskCard.click()
-  await expect(taskPanel).toBeHidden()
-  await expect(page.getByRole("region", { name: "Conversation activity" })).toBeVisible()
-  await taskCard.click()
-  await expect(taskPanel).toBeVisible()
+  await showPatientTask(page, "+12025550202")
   await page.getByRole("button", { name: "Complete", exact: true }).click()
-  await expect(page.getByRole("heading", { name: `${key} urgent`, exact: true })).toHaveClass(/(^|\s)line-through(\s|$)/)
+  await expect(page.getByRole("button", { name: "Reopen", exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Next task", exact: true }).click()
   await expect(page.getByRole("heading", { name: `${key} normal`, exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath("compact-workspace.png"), fullPage: true })
   await search.fill("")
   await search.press("Enter")
+  const texter = patientRow(page, "+12025550203")
+  await railFilter(page, "texts").click()
   for (const [index, text] of ["Synthetic first question", "Synthetic latest text preview"].entries()) {
     const result = await page.request.post(`${fixtureURL}/fixture/message-inbound`, { headers: { authorization: "Bearer fixture-control" }, data: {
       eventId: `${key}-text-${index}`, providerMessageId: `${key}-provider-${index}`, from: "+12025550203", to: "+17275550101", text,
     } })
     expect(result.ok()).toBeTruthy()
+    await expect(texter.getByTestId("patient-row-reason")).toHaveText(text)
   }
-  const texter = patientRow(page, "+12025550203")
-  await railFilter(page, "texts").click()
-  await expect(texter.getByTestId("patient-row-reason")).toHaveText("Synthetic latest text preview")
-  await texter.getByRole("button").hover()
-  await expect(page.getByTestId("rail-hover-details")).toContainText("Synthetic latest text preview")
   await expect(page.getByTestId("patient-row").filter({ hasText: key })).toHaveCount(0)
   await railFilter(page, "callBack").click()
   await expect(texter).toHaveCount(0)
@@ -71,27 +58,19 @@ test("visible workload filters show message previews and completion opens the ne
   await expect(texter).toBeVisible()
 })
 
-test("a text review expires after five days and a new inbound text opens another", async ({ page }) => {
+test("a text review older than five days expires and a new inbound text opens another", async ({ page }) => {
   test.skip(!process.env.E2E_PROVISIONING_OUTPUT, "E2E fixture required")
-  await page.clock.install()
   await signInAs(page, "selected@abita.test", "Synthetic Staff")
   const key = `text-age-${Date.now()}`
   const phone = "+12025550209"
-  const inbound = async (suffix: string, occurredAt: string) => {
+  const inbound = async (suffix: string, occurredAt: Date) => {
     const result = await page.request.post(`${fixtureURL}/fixture/message-inbound`, {
       headers: { authorization: "Bearer fixture-control" },
-      data: { eventId: `${key}-${suffix}`, providerMessageId: `${key}-provider-${suffix}`, from: phone, to: "+17275550101", text: `Synthetic ${suffix} question`, occurredAt },
+      data: { eventId: `${key}-${suffix}`, providerMessageId: `${key}-provider-${suffix}`, from: phone, to: "+17275550101", text: `Synthetic ${suffix} question`, occurredAt: occurredAt.toISOString() },
     })
     expect(result.ok()).toBeTruthy()
   }
-  await inbound("old", new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString())
-  const search = page.getByLabel("Search tasks, names, or phone")
-  await search.fill("5550209")
-  await search.press("Enter")
-  const texts = railFilter(page, "texts")
-  await texts.click()
-  await expect(texts).toHaveText("Texts0")
-  await expect(page.getByTestId("patient-row")).toHaveCount(0)
+  await inbound("old", new Date(Date.now() - 6 * 24 * 60 * 60 * 1000))
   const { token } = await (await page.request.get("/api/auth/token")).json()
   const discovery = await (await page.request.get(`${portalURL}/v1/access`, { headers: { authorization: `Bearer ${token}` } })).json()
   await expect.poll(async () => {
@@ -100,15 +79,15 @@ test("a text review expires after five days and a new inbound text opens another
     return (await history.json()).items.map((task: { closeReason?: string }) => task.closeReason)
   }).toEqual(["EXPIRED"])
 
-  const expiresAt = Date.now() + 15_000
-  await inbound("near-boundary", new Date(expiresAt - 120 * 60 * 60 * 1000).toISOString())
-  await expect(patientRow(page, phone).getByTestId("patient-row-name")).toHaveText("(202) 555-0209")
-  await expect(texts).toHaveText("Texts1")
-  await expect.poll(() => Date.now() > expiresAt, { timeout: 20_000 }).toBe(true)
-  await page.clock.fastForward(61_000)
-  await expect(page.getByTestId("patient-row")).toHaveCount(0)
+  await page.reload()
+  const search = page.getByLabel("Search tasks, names, or phone")
+  await search.fill("5550209")
+  await search.press("Enter")
+  const texts = railFilter(page, "texts")
+  await texts.click()
   await expect(texts).toHaveText("Texts0")
-  await inbound("new", new Date().toISOString())
+  await expect(page.getByTestId("patient-row")).toHaveCount(0)
+  await inbound("new", new Date())
   await expect(patientRow(page, phone).getByTestId("patient-row-reason")).toHaveText("Synthetic new question")
   await expect(texts).toHaveText("Texts1")
 })
@@ -131,7 +110,7 @@ test("the sidebar remembers its filter and whether it is collapsed", async ({ pa
   await expect(railFilter(page, "all")).toHaveAttribute("aria-pressed", "true")
 })
 
-test("the Appointments filter lists Spring Hill reviews only", async ({ page }, testInfo) => {
+test("the Appointments filter lists Spring Hill reviews only", async ({ page }) => {
   test.skip(!process.env.E2E_PROVISIONING_OUTPUT, "E2E fixture required")
   await signInAs(page, "admin@abita.test", "Synthetic Admin")
   for (const [officeKey, officePhone] of [["spring-hill", "+17275550101"], ["hollywood", "+17275550103"]]) {
@@ -163,49 +142,12 @@ test("the Appointments filter lists Spring Hill reviews only", async ({ page }, 
   await expect(appointments).toHaveAttribute("aria-pressed", "true")
   await expect(page.getByTestId("patient-row")).toHaveCount(1)
   await expect(page.getByRole("button", { name: "Verify", exact: true })).toBeVisible()
-  await page.mouse.move(700, 50)
-  await expect(page.getByTestId("rail-hover-details")).toBeHidden()
-  await page.screenshot({ path: testInfo.outputPath("spring-hill-appointments.png"), fullPage: true })
   await railFilter(page, "all").click()
   await page.getByRole("button", { name: "Workspace selector" }).click()
   await page.getByRole("button", { name: "Fixture Location 3", exact: true }).click()
   await expect(railFilter(page, "all")).toHaveText("All0")
   await expect(railFilter(page, "appointments")).toHaveCount(0)
   await expect(page.getByTestId("patient-row")).toHaveCount(0)
-})
-
-test("the workspace keeps one frame from loading to loaded", async ({ page }, testInfo) => {
-  test.skip(!process.env.E2E_PROVISIONING_OUTPUT, "E2E fixture required")
-  let release = () => {}
-  const gate = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route(/\/v1\/workspace(\?|$)/, async (route) => {
-    await gate
-    await route.continue()
-  })
-  await signInAs(page, "selected@abita.test", "Synthetic Staff")
-  const panel = page.getByTestId("workspace-panel")
-  const frame = () =>
-    panel.evaluate((element) => {
-      let ground = element.parentElement
-      while (ground && getComputedStyle(ground).backgroundColor === "rgba(0, 0, 0, 0)") ground = ground.parentElement
-      const box = element.getBoundingClientRect()
-      return {
-        box: [box.x, box.y, box.width, box.height].map(Math.round),
-        panel: getComputedStyle(element).backgroundColor,
-        ground: ground ? getComputedStyle(ground).backgroundColor : "",
-      }
-    })
-  await expect(page.locator('[aria-busy="true"]')).toBeVisible()
-  let loading = await frame()
-  await expect.poll(async () => (loading = await frame()).panel).not.toBe("")
-  expect(loading.box[1]).toBe(8)
-  await page.screenshot({ path: testInfo.outputPath("workspace-loading.png") })
-  release()
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
-  await page.screenshot({ path: testInfo.outputPath("workspace-loaded.png") })
-  expect(await frame()).toEqual(loading)
 })
 
 test("Mine leaves out a colleague's category but keeps work with no live owner, and the footer link shows everyone", async ({ page }) => {

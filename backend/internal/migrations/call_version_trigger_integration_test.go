@@ -2,9 +2,7 @@ package migrations_test
 
 import (
 	"context"
-	"errors"
 	"testing"
-	"time"
 
 	"github.com/chasef07/acuity_product/backend/internal/testdb"
 	"github.com/jackc/pgx/v5"
@@ -48,22 +46,13 @@ func TestCallVersionAdvancesOncePerTransactionForClientVisibleChanges(t *testing
 		t.Fatal(err)
 	}
 	hints := func() int {
-		count := 0
-		for {
-			waitContext, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
-			notification, err := listener.WaitForNotification(waitContext)
-			cancel()
-			if errors.Is(err, context.DeadlineExceeded) || (err != nil && waitContext.Err() != nil) {
-				return count
-			}
-			if err != nil {
-				t.Fatalf("wait for calling hint: %v", err)
-			}
+		notifications := testdb.DrainNotifications(t, listener, "acuity_calling_hints")
+		for _, notification := range notifications {
 			if notification.Payload != `{"practiceId" : "`+practiceID+`"}` {
 				t.Fatalf("calling hint payload = %q", notification.Payload)
 			}
-			count++
 		}
+		return len(notifications)
 	}
 	version := func() int64 {
 		var current int64

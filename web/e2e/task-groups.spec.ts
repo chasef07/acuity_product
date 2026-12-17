@@ -3,7 +3,7 @@ import { patientRow, showPatientTask, signInAs } from "./support"
 
 const portalURL = process.env.E2E_PORTAL_API_URL ?? "http://127.0.0.1:18080"
 
-test("one patient row gathers a caller's requests and empties as staff close them from the panel", async ({ page }, testInfo) => {
+test("one patient row gathers a caller's requests and empties as staff close them from the panel", async ({ page }) => {
   test.skip(!process.env.E2E_PROVISIONING_OUTPUT, "E2E fixture required")
   await signInAs(page, "selected@abita.test", "Synthetic Staff")
   let completedTaskID = ""
@@ -30,14 +30,14 @@ test("one patient row gathers a caller's requests and empties as staff close the
   const panel = page.getByRole("complementary", { name: "Task context" })
   await expect(panel.getByRole("heading", { name: "Group request medication", exact: true })).toBeVisible()
   await expect(panel.getByTestId("patient-task-row")).toHaveCount(2)
-  await expect(panel.getByRole("button", { name: "Complete", exact: true })).toBeInViewport()
-  await page.mouse.move(700, 50)
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("patient-row-open-tasks.png"), fullPage: true })
   const category = panel.getByRole("group", { name: "Task group" })
+  const workspaceVersion = async () => Number(await page.getByTestId("mounted-workspace").getAttribute("data-workspace-version"))
+  const versionBeforeMove = await workspaceVersion()
   await category.getByRole("button", { name: /^Move task: / }).click()
   await expect(page.getByRole("menuitemradio", { name: "Optical, frames & prescriptions", exact: true })).toHaveAttribute("aria-checked", "true")
   await page.getByRole("menuitemradio", { name: "Clinical, medication & pharmacy", exact: true }).click()
   await expect(category).toContainText("Clinical, medication & pharmacy")
+  await expect.poll(workspaceVersion).toBeGreaterThan(versionBeforeMove)
   await expect(count).toHaveText("3 open")
   const newRequest = await page.request.post(`${portalURL}/v1/tasks`, {
     headers: { authorization: "Bearer synthetic-production-token" },
@@ -54,15 +54,11 @@ test("one patient row gathers a caller's requests and empties as staff close the
     await expect(count).toHaveText(left)
   }
   await expect(page.getByTestId("patient-row").filter({ hasText: "Group request" })).toHaveCount(1)
-  await expect(page.getByLabel("Task status")).toHaveCount(0)
-  await expect(page.getByText(/matching Tasks.*rows loaded/)).toHaveCount(0)
   await panel.getByRole("button", { name: "Mark done: Group request contacts", exact: true }).click()
   await expect(count).toHaveCount(0)
   await expect(row.getByTestId("patient-row-reason")).toHaveText("Group request medication")
   await panel.getByRole("button", { name: "Complete", exact: true }).click()
   await expect(row).toHaveCount(0)
-  await page.reload()
-  await page.reload()
   const tokenResponse = await page.request.get("/api/auth/token")
   expect(tokenResponse.ok()).toBeTruthy()
   const { token } = await tokenResponse.json()

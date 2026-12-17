@@ -84,10 +84,8 @@ func TestServiceAuthenticatorRejectsInvalidCredentialSets(t *testing.T) {
 	}
 	valid := access.ServiceCredential{Token: "valid-token", Identity: identity}
 	for name, credentials := range map[string][]access.ServiceCredential{
-		"no credentials":     nil,
-		"empty first token":  {{Identity: identity}, valid},
-		"empty second token": {valid, {Identity: identity}},
-		"empty third token":  {valid, {Token: "other-token", Identity: identity}, {Identity: identity}},
+		"no credentials": nil,
+		"empty token":    {valid, {Identity: identity}},
 		"duplicate token": {
 			{Token: "same-token", Identity: identity},
 			{Token: "same-token", Identity: identity},

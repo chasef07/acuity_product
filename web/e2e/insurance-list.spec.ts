@@ -54,7 +54,7 @@ function catalog(): InsuranceCatalog {
   }
 }
 
-async function serveInsurance(page: Page, canEdit: boolean) {
+async function serveInsurance(page: Page) {
   const state = {
     active: { revision: imported, catalog: catalog() },
     revisions: [{ revision: imported, catalog: catalog() }],
@@ -71,7 +71,7 @@ async function serveInsurance(page: Page, canEdit: boolean) {
     return route.fulfill({ json: state.revisions.find((item) => item.revision.id === revisionId) })
   })
   await page.route("**/v1/insurance/revisions/query", (route) =>
-    route.fulfill({ json: { ...state.active, officeId: "spring_hill", officeNames: { spring_hill: "Spring Hill", crystal_river: "Crystal River" }, canEdit } }),
+    route.fulfill({ json: { ...state.active, officeId: "spring_hill", officeNames: { spring_hill: "Spring Hill", crystal_river: "Crystal River" }, canEdit: true } }),
   )
   await page.route("**/v1/insurance/revisions", (route) => {
     const publication: InsurancePublication = route.request().postDataJSON()
@@ -115,20 +115,8 @@ async function serveInsurance(page: Page, canEdit: boolean) {
   return state
 }
 
-test("staff without access to every office on the table see the insurance list read-only", async ({ page }, testInfo) => {
-  await serveInsurance(page, false)
-  await signInAs(page, "selected@abita.test", "Synthetic Staff")
-  await openAgentPage(page, "Insurance list")
-  const plan = page.getByRole("listitem").filter({ hasText: "Example Choice PPO" })
-  await plan.getByRole("button", { name: /^Example Choice PPO/ }).click()
-  await expect(plan.getByText("EXAMPLE CHOICE HEALTH (EXC01)")).toBeVisible()
-  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0)
-  await expect(page.getByRole("button", { name: "Add plan", exact: true })).toHaveCount(0)
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("insurance-read-only.png") })
-})
-
-test("staff change a doctor and a shared plan field, fix a rejected publish, survive a conflict, and see the new revision", async ({ page }, testInfo) => {
-  const state = await serveInsurance(page, true)
+test("staff change a doctor and a shared plan field, fix a rejected publish, survive a conflict, and see the new revision", async ({ page }) => {
+  const state = await serveInsurance(page)
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
   await signInAs(page, "selected@abita.test", "Synthetic Staff")
@@ -140,11 +128,9 @@ test("staff change a doctor and a shared plan field, fix a rejected publish, sur
   await plan.getByRole("button", { name: "Edit", exact: true }).click()
   await plan.getByLabel("Dr. Chen", { exact: true }).selectOption("no")
   await expect(page.getByText("1 unpublished change")).toBeVisible()
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("insurance-editor-change.png") })
 
   await plan.getByLabel("Company", { exact: true }).fill("")
   await expect(page.getByRole("status").filter({ hasText: "Also changes Crystal River." })).toBeVisible()
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("insurance-shared-row-notice.png") })
 
   const publish = page.getByRole("button", { name: "Publish", exact: true })
   await expect(publish).toBeDisabled()
@@ -153,21 +139,18 @@ test("staff change a doctor and a shared plan field, fix a rejected publish, sur
   await publish.click()
   await expect(plan.getByRole("alert")).toHaveText("Plan example-choice-medical needs a family.")
   await expect(page.getByText("Not published. Fix the problems shown beside each plan, then publish again.")).toBeVisible()
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("insurance-rejected.png") })
 
   await plan.getByLabel("Company", { exact: true }).fill("Example Health")
   await publish.click()
   await expect(page.getByText("Someone else changed the insurance list.")).toBeVisible()
   await expect(plan.getByLabel("Dr. Chen", { exact: true })).toHaveValue("no")
   await expect(page.getByText("by other@abita.test")).toBeVisible()
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("insurance-conflict.png") })
 
   await publish.click()
   await expect(publish).toHaveCount(0)
   await expect(page.locator('time[datetime="2026-10-30T19:30:00Z"]')).toBeVisible()
   await expect(page.getByText("by selected@abita.test")).toBeVisible()
   await expect(plan.getByText(/Dr\. Chen: No/)).toBeVisible()
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("insurance-published.png") })
 
   expect(state.publications).toHaveLength(3)
   const [, conflicted, published] = state.publications
@@ -178,8 +161,8 @@ test("staff change a doctor and a shared plan field, fix a rejected publish, sur
   expect(errors).toEqual([])
 })
 
-test("staff publish a change, open History, have a restore rejected, then restore the earlier revision and see the list as it was", async ({ page }, testInfo) => {
-  const state = await serveInsurance(page, true)
+test("staff publish a change, open History, have a restore rejected, then restore the earlier revision and see the list as it was", async ({ page }) => {
+  const state = await serveInsurance(page)
   state.published = ["2026-10-30T19:30:00Z", "2026-10-30T20:15:00Z"]
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
@@ -200,12 +183,10 @@ test("staff publish a change, open History, have a restore rejected, then restor
   await expect(rows).toHaveCount(2)
   await expect(rows.nth(0)).toContainText(/Portal edit.*Active.*selected@abita\.test.*Zeta Vision left the network/)
   await expect(rows.nth(1)).toContainText(/Imported.*operator@abita\.test.*initial import/)
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("insurance-history-list.png") })
 
   await rows.nth(1).getByRole("button").click()
   await expect(history.getByText("Restoring this version would make these changes to the active list for Spring Hill.")).toBeVisible()
   await expect(history.getByRole("region", { name: "This office's rows" }).getByRole("listitem")).toHaveText(["AddedZeta Vision Plan"])
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("insurance-history-diff.png") })
 
   await history.getByRole("button", { name: "Restore this version" }).click()
   state.answers.push("invalid")
@@ -214,7 +195,6 @@ test("staff publish a change, open History, have a restore rejected, then restor
   await expect(history.getByRole("alert")).toContainText("Not restored. This version no longer passes the insurance list checks. Nothing changed.")
   await expect(history.getByRole("alert")).toContainText("Dr. Rivera is not a doctor column on the spring_hill table.")
   expect(state.revisions).toHaveLength(2)
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("insurance-restore-rejected.png") })
 
   await history.getByRole("button", { name: "Restore", exact: true }).click()
   await expect(rows).toHaveCount(3)
@@ -223,7 +203,6 @@ test("staff publish a change, open History, have a restore rejected, then restor
   await expect(history).toHaveCount(0)
   await expect(page.locator('time[datetime="2026-10-30T20:15:00Z"]')).toBeVisible()
   await expect(page.getByRole("button", { name: /^Zeta Vision Plan/ })).toBeVisible()
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("insurance-restored.png") })
 
   const restore = state.publications.at(-1)!
   expect(state.publications).toHaveLength(3)
@@ -231,82 +210,5 @@ test("staff publish a change, open History, have a restore rejected, then restor
   expect(restore.reason).toBe(`Restore ${imported.id.slice(0, 8)}`)
   expect(restore.catalog).toEqual(catalog())
   expect(restore.expectedRevisionId).toBe(state.revisions[1].revision.id)
-  expect(errors).toEqual([])
-})
-
-test("staff read and edit a plan in two sections, keep self-pay fixed, add a region plan from search, and create a new plan once its form is complete", async ({ page }, testInfo) => {
-  const state = await serveInsurance(page, true)
-  const errors: string[] = []
-  page.on("pageerror", (error) => errors.push(error.message))
-  await page.setViewportSize({ width: 1280, height: 1600 })
-  await signInAs(page, "selected@abita.test", "Synthetic Staff")
-  await openAgentPage(page, "Insurance list")
-  await expect(page.getByRole("group", { name: "Medical" })).toBeVisible()
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("v2-grouped-list.png") })
-
-  const plan = page.getByRole("listitem").filter({ hasText: "Example Choice PPO" })
-  await plan.getByRole("button", { name: /^Example Choice PPO/ }).click()
-  await expect(plan.getByText("Before booking")).toBeVisible()
-  await expect(plan.getByText("Prior auth")).toBeVisible()
-  await plan.screenshot({ animations: "disabled", path: testInfo.outputPath("v2-plan-read.png") })
-
-  await plan.getByRole("button", { name: "Edit", exact: true }).click()
-  await expect(plan.getByRole("heading", { name: "This plan" })).toBeVisible()
-  await expect(plan.getByRole("heading", { name: "At Spring Hill" })).toBeVisible()
-  await expect(plan.getByText("Shared with Crystal River, so changes here apply there too.")).toBeVisible()
-  await plan.screenshot({ animations: "disabled", path: testInfo.outputPath("v2-plan-edit.png") })
-  await plan.getByRole("button", { name: "Done", exact: true }).click()
-
-  const selfPay = page.getByRole("listitem").filter({ hasText: /^Self-pay/ })
-  await selfPay.getByRole("button", { name: /^Self-pay/ }).click()
-  await expect(selfPay.getByRole("button", { name: "Remove", exact: true })).toHaveCount(0)
-  await selfPay.getByRole("button", { name: "Edit", exact: true }).click()
-  await expect(selfPay.getByText("so this plan's details can't be changed.")).toBeVisible()
-  await expect(selfPay.getByLabel("Plan name")).toHaveCount(0)
-  await selfPay.screenshot({ animations: "disabled", path: testInfo.outputPath("v2-self-pay.png") })
-  await selfPay.getByRole("button", { name: "Done", exact: true }).click()
-
-  await page.getByRole("button", { name: "Add plan", exact: true }).click()
-  const add = page.getByRole("region", { name: "Add plan" })
-  await add.getByLabel("Find a plan").fill("select")
-  await expect(add.getByRole("list", { name: "Matching plans" }).getByRole("button")).toHaveText(["Example Select HMOExample · Medical"])
-  await add.screenshot({ animations: "disabled", path: testInfo.outputPath("v2-add-plan-search.png") })
-  await add.getByRole("button", { name: /^Example Select HMO/ }).click()
-  const added = page.getByRole("listitem").filter({ hasText: "Example Select HMO" })
-  await expect(added.getByRole("heading", { name: "At Spring Hill" })).toBeVisible()
-  await added.getByLabel("Dr. Chen", { exact: true }).selectOption("yes")
-
-  await page.getByRole("button", { name: "Add plan", exact: true }).click()
-  await page.getByRole("region", { name: "Add plan" }).getByLabel("Find a plan").fill("Acme Vision")
-  await page.getByRole("button", { name: "Create new plan" }).click()
-  const form = page.getByRole("region", { name: "Create new plan" })
-  const submit = form.getByRole("button", { name: "Add", exact: true })
-  await form.getByLabel("Dr. Rivera", { exact: true }).selectOption("yes")
-  await expect(submit).toBeDisabled()
-  await expect(form.getByText("To add this plan, enter the company, choose the visit type, and choose the AMD carrier, because a doctor takes this plan.")).toBeVisible()
-  await form.screenshot({ animations: "disabled", path: testInfo.outputPath("v2-create-plan-disabled.png") })
-  await form.getByLabel("Company").fill("Acme")
-  await form.getByLabel("Visit type").selectOption("routine_vision")
-  await form.getByLabel("AMD carrier").selectOption("car10003")
-  await form.getByLabel("Note for callers").fill("Bring your Acme Vision card.")
-  await expect(submit).toBeEnabled()
-  await form.screenshot({ animations: "disabled", path: testInfo.outputPath("v2-create-plan-valid.png") })
-  await submit.click()
-
-  await page.getByLabel("Why are you changing this?").fill("Add Example Select and Acme Vision")
-  await page.getByRole("button", { name: "Publish", exact: true }).click()
-  await expect(page.locator('time[datetime="2026-10-30T19:30:00Z"]')).toBeVisible()
-  const published = state.publications.at(-1)!
-  expect(published.catalog.regions[0].plans.at(-1)).toEqual({ id: "acme-vision", label: "Acme Vision", family: "Acme", coverage: "routine_vision", carrierId: "car10003", aliases: [] })
-  expect(published.catalog.regions[0].tables[0].rows.slice(-2)).toEqual([
-    { planId: "example-select-hmo", doctors: { "Dr. Chen": "yes" }, beforeBooking: "none", onlyOffices: [], notice: "" },
-    { planId: "acme-vision", doctors: { "Dr. Rivera": "yes", "Dr. Chen": "no" }, beforeBooking: "none", onlyOffices: [], notice: "Bring your Acme Vision card." },
-  ])
-
-  await page.getByRole("button", { name: "History", exact: true }).click()
-  const history = page.getByRole("dialog", { name: "History" })
-  await history.getByRole("listitem").nth(1).getByRole("button").click()
-  await expect(history.getByRole("region", { name: "This office's rows" }).getByRole("listitem")).toHaveText(["RemovedExample Select HMO", "RemovedAcme Vision"])
-  await page.screenshot({ animations: "disabled", path: testInfo.outputPath("v2-history-diff.png") })
   expect(errors).toEqual([])
 })

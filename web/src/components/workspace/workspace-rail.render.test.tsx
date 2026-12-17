@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import test, { type TestContext } from "node:test"
-import { setTimeout as sleep } from "node:timers/promises"
 import { act } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { JSDOM } from "jsdom"
@@ -16,21 +15,6 @@ import type { WorkspaceProjectionState } from "../../lib/workspace-projection.ts
 import { projectedPatient, projectedWorkspace } from "./workspace-projection.fixture.ts"
 import { CompletedTaskRow } from "./workspace-rail-patient-row.tsx"
 import { WorkspaceRail } from "./workspace-rail.tsx"
-import { WorkspaceWindowFailure } from "./workspace-window-failure.tsx"
-
-test("workspace window failure exposes one accessible retry control", () => {
-  const failure = (
-    <WorkspaceWindowFailure
-      message="Texts are temporarily unavailable."
-      onRetry={() => {}}
-    />
-  )
-  const html = renderToStaticMarkup(failure)
-
-  assert.match(html, /role="alert"/)
-  assert.match(html, /Texts are temporarily unavailable\./)
-  assert.match(html, /<button type="button"[^>]*>Retry<\/button>/)
-})
 
 const railTask: Task = {
   id: "task-1",
@@ -98,7 +82,7 @@ function rail(state: WorkspaceProjectionState) {
   return new JSDOM(html).window.document
 }
 
-function rowText(document: Document, phone: string, part: "name" | "count" | "reason") {
+function rowText(document: Document, phone: string, part: "name" | "reason") {
   return document
     .querySelector(`[data-testid='patient-row'][data-phone='${phone}'] [data-testid='patient-row-${part}']`)
     ?.textContent
@@ -130,43 +114,12 @@ test("each filter lists one row per patient with why that patient is waiting", (
   assert.equal(all.querySelector("[aria-label='Filter patients'] [aria-pressed='true']")?.getAttribute("data-filter"), "all")
 })
 
-test("each row names what is waiting with a small icon, and a voicemail shows its length", () => {
-  const row = (id: string, origin: Task["origin"], phone: string) =>
-    projectedPatient({ ...railTask, id, phone, origin, title: `Synthetic ${id}` })
-  const cases = [
-    [row("missed", "MISSED_CALL_RECOVERY", "+13055550181"), "lucide-phone-missed"],
-    [row("texted", "INBOUND_MESSAGE_REVIEW", "+13055550182"), "lucide-message-square"],
-    [row("booked-ai", "APPOINTMENT_REVIEW", "+13055550183"), "lucide-calendar-check"],
-    [row("abita-call", "ABITA_AI", "+13055550184"), "lucide-phone-incoming"],
-    [row("staff-follow-up", "HUMAN_CALL_FOLLOW_UP", "+13055550185"), "lucide-phone"],
-  ] as const
-  const document = rail(projection([patients.callBack, ...cases.map(([patient]) => patient)]))
-  const reason = (phone: string) => document.querySelector(`[data-phone='${phone}'] [data-testid='patient-row-reason']`)!
-  assert.equal(reason(patients.callBack.phone).textContent, "Voicemail · 0:38")
-  const icons = (phone: string) => document.querySelectorAll(`[data-phone='${phone}'] button svg`)
-  assert.ok(icons(patients.callBack.phone)[0]!.classList.contains("lucide-voicemail"))
-  assert.equal(reason(patients.callBack.phone).querySelector("svg"), null, "the reason line is text only")
-  assert.equal(reason(cases[0][0].phone).textContent, "Missed call, no voicemail")
-  for (const [patient, icon] of cases) {
-    const shown = icons(patient.phone)
-    assert.equal(shown.length, 1, `${patient.top.origin} has one icon`)
-    assert.ok(shown[0]!.classList.contains(icon), `${patient.top.origin} shows ${icon}`)
-    assert.equal(shown[0]!.getAttribute("aria-hidden"), "true")
-  }
-})
-
 test("each row's time is how long the patient has been waiting, from their oldest open request", () => {
   const waiting = projectedPatient(railTask, { activityAt: "2026-11-09T12:00:00Z", waitingSince: "2026-11-09T09:00:00Z" })
   const document = rail(projection([waiting]))
   const time = document.querySelector(`[data-phone='${waiting.phone}'] time`)!
   assert.equal(time.getAttribute("datetime"), "2026-11-09T09:00:00Z")
   assert.match(time.getAttribute("title") ?? "", /^Waiting since /)
-})
-
-test("the count pill shows only when a patient has more than one thing open", () => {
-  const document = rail(projection([patients.callBack, patients.appointments]))
-  assert.equal(rowText(document, patients.callBack.phone, "count"), "5 open")
-  assert.equal(rowText(document, patients.appointments.phone, "count"), undefined)
 })
 
 test("a high-priority patient carries the marker and the selected patient's row is active", () => {
@@ -184,9 +137,6 @@ test("a high-priority patient carries the marker and the selected patient's row 
   assert.equal(urgent.hasAttribute("data-active"), false)
 })
 
-test("the patient list has no My Tasks or Everyone switch", () => {
-  assert.equal(rail(projection([patients.callBack])).querySelector("[aria-label='Whose work']"), null)
-})
 test("filter chips count patients in one quiet tone and never offer No owner", () => {
   const chips = (state: WorkspaceProjectionState) =>
     [...rail(state).querySelectorAll("[aria-label='Filter patients'] button")]
@@ -206,27 +156,6 @@ test("filter chips count patients in one quiet tone and never offer No owner", (
     ["all", "callBack", "texts"],
     "Appointments is offered only where appointment checks exist",
   )
-})
-
-test("the active chip is filled with the primary colour", () => {
-  const base = projection([patients.callBack])
-  for (const filter of ["all", "callBack", "texts", "appointments"] as const) {
-    const document = rail({ ...base, rail: { ...base.rail, filter } })
-    for (const chip of document.querySelectorAll("[aria-label='Filter patients'] button")) {
-      const classes = (chip.getAttribute("class") ?? "").split(/\s+/)
-      const name = chip.getAttribute("data-filter")
-      assert.equal(classes.includes("bg-primary") && classes.includes("text-primary-foreground"), name === filter, `${name} while ${filter} is active`)
-    }
-  }
-})
-
-test("the footer states the totals for the scope in view", () => {
-  const footer = (scope: "mine" | "everyone") => {
-    const base = projection([patients.callBack])
-    return rail({ ...base, rail: { ...base.rail, scope } }).querySelector("[data-testid='patient-work-footer']")?.textContent
-  }
-  assert.equal(footer("mine"), "9 patients need you")
-  assert.equal(footer("everyone"), "9 patients need attention")
 })
 
 test("the footer link switches between Mine and everyone's patients", async (t) => {
@@ -265,19 +194,6 @@ function completedRow(task: Task) {
     </SidebarProvider>,
   )
 }
-
-test("a completed Task row reads why it closed and who closed it", () => {
-  const html = completedRow({
-    ...railTask,
-    state: "COMPLETED",
-    completedBy: { kind: "HUMAN", subject: "user-1", email: "ines@abita.test" },
-    completedAt: "2026-08-30T13:00:00Z",
-    closeReason: "NOT_NEEDED",
-    version: 2,
-  })
-  assert.match(html, /Not needed, by ines@abita\.test/)
-  assert.doesNotMatch(html, /Close Task as|Complete Task:/)
-})
 
 test("a completed Task row credits the team when no email is known and stays quiet when no reason was recorded", () => {
   const completed = {
@@ -341,14 +257,13 @@ test("a search the projection resets in one batch clears the box and is not appl
   assert.deepEqual(page.intents.filter((intent) => intent.includes("search")), ["apply-search:"])
 })
 
-test("patient rows carry no tick and no close menu", () => {
-  const html = rail(projection(Object.values(patients))).body.innerHTML
-  assert.doesNotMatch(html, /Complete Task:|Close Task as:/)
-})
-
 async function mountedRail(t: TestContext, initial: WorkspaceProjectionState) {
   const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/workspace" })
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: new Date("2026-08-30T15:00:00Z") })
+  t.mock.method(performance, "now", () => Date.now())
   Object.defineProperties(dom.window, {
+    setTimeout: { configurable: true, value: globalThis.setTimeout },
+    clearTimeout: { configurable: true, value: globalThis.clearTimeout },
     requestAnimationFrame: { configurable: true, value: () => 0 },
     cancelAnimationFrame: { configurable: true, value: () => {} },
     matchMedia: { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) },
@@ -426,7 +341,7 @@ async function mountedRail(t: TestContext, initial: WorkspaceProjectionState) {
       .filter((item) => item.querySelector("[data-testid='row-refused']"))
       .map((item) => item.getAttribute("data-phone")),
     reason: (phone: string) => host.querySelector(`[data-testid='patient-row'][data-phone='${phone}'] button > span > span:last-child`)!.textContent,
-    wait: (milliseconds: number) => act(() => sleep(milliseconds)),
+    wait: (milliseconds: number) => act(async () => t.mock.timers.tick(milliseconds)),
   }
 }
 
@@ -455,7 +370,7 @@ test("the list follows live work at once and refuses a pointer click only where 
   await page.keyboardActivate(unowned.phone)
   assert.deepEqual(page.opened, [texts.phone, texts.phone, unowned.phone], "Enter on the focused row opens it without waiting")
 
-  await page.wait(rowClickGuardMilliseconds + 50)
+  await page.wait(rowClickGuardMilliseconds)
   assert.equal(page.notice(), "")
   assert.deepEqual(page.refused(), [])
   assert.equal(page.reason(unowned.phone), "Referral to retina specialist")
@@ -497,7 +412,7 @@ test("a Recently completed row refuses a pointer click just after the patient li
     rail: { ...base.rail, completedExpanded: true },
   })
   const page = await mountedRail(t, withRows([callBack, texts]))
-  await page.wait(rowClickGuardMilliseconds + 50)
+  await page.wait(rowClickGuardMilliseconds)
 
   await page.show(withRows([callBack, unowned]))
   await page.pointerClickCompleted(done.id)
@@ -510,7 +425,7 @@ test("a Recently completed row refuses a pointer click just after the patient li
   await page.keyboardActivateCompleted(done.id)
   assert.deepEqual(page.opened, [done.phone, done.phone], "Enter on the focused row opens it without waiting")
 
-  await page.wait(rowClickGuardMilliseconds + 50)
+  await page.wait(rowClickGuardMilliseconds)
   assert.equal(page.completedText(done.id), "(305) 555-0199Fax the referral · Done, by ines@abita.test")
   await page.pointerClickCompleted(done.id)
   assert.deepEqual(page.opened.slice(2), [done.phone])

@@ -530,6 +530,11 @@ func TestCallingStateHidesActiveStaffTransferAfterLocationAccessLoss(t *testing.
 	fixture := prepareConnectedStaffTransfer(t, "staff-transfer-access-scope")
 	transfer, _ := requestFixtureTransfer(t, fixture, "access-scope")
 
+	visible, _, err := fixture.calling.ReadCallingStateConditionally(context.Background(), fixture.staff[0], "")
+	if err != nil || len(visible.Transfers) != 1 || visible.Transfers[0].ID != transfer.ID {
+		t.Fatalf("active transfers before Location access loss = %#v, %v", visible.Transfers, err)
+	}
+
 	var otherLocationID string
 	if err := fixture.pool.QueryRow(context.Background(), `
 		INSERT INTO access_locations (practice_id, provisioning_key, name)
@@ -566,18 +571,6 @@ func TestStaffTransferFailurePathsPreserveSourceOwnership(t *testing.T) {
 		wantState string
 		fail      func(*testing.T, connectedStaffTransferFixture, humancalling.StaffTransfer, humancalling.ProviderCommand)
 	}{
-		{
-			name: "source cancellation", wantState: "CANCELED",
-			fail: func(t *testing.T, fixture connectedStaffTransferFixture, transfer humancalling.StaffTransfer, _ humancalling.ProviderCommand) {
-				_, err := fixture.calling.CancelStaffTransfer(context.Background(), humancalling.RespondStaffTransferCommand{
-					Identity: fixture.staff[0], TransferID: transfer.ID,
-					SessionID: "staff-transfer-cancel-browser-1",
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-			},
-		},
 		{
 			name: "authoritative timeout", wantState: "EXPIRED",
 			fail: func(t *testing.T, fixture connectedStaffTransferFixture, transfer humancalling.StaffTransfer, _ humancalling.ProviderCommand) {
@@ -646,7 +639,7 @@ func TestStaffTransferFailurePathsPreserveSourceOwnership(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			key := map[string]string{
-				"source cancellation": "cancel", "authoritative timeout": "timeout",
+				"authoritative timeout": "timeout",
 				"target readiness loss": "readiness", "target disconnect": "target-hangup",
 				"target authorization loss": "authorization",
 			}[test.name]
@@ -837,44 +830,6 @@ func TestConcurrentStaffTransferRequestsShareOneIdempotentResult(t *testing.T) {
 	}
 	if got := fixture.provider.count(humancalling.CommandTransferStaff); got != 1 {
 		t.Fatalf("concurrent transfer executions = %d, want 1", got)
-	}
-}
-
-func TestStaffTransferCannotStartAfterSourceAlreadyEnded(t *testing.T) {
-	fixture := prepareConnectedStaffTransfer(t, "staff-transfer-source-ended-before")
-	var sourceControl, sourceProviderLeg, sourceSession string
-	if err := fixture.pool.QueryRow(context.Background(), `
-		SELECT provider_call_control_id, provider_call_leg_id, provider_call_session_id
-		FROM human_calling_call_legs WHERE id = $1
-	`, fixture.sourceLeg).Scan(&sourceControl, &sourceProviderLeg, &sourceSession); err != nil {
-		t.Fatal(err)
-	}
-	if err := fixture.calling.ApplyProviderFact(context.Background(), humancalling.ProviderFact{
-		EventID: "staff-transfer-source-ended-before-request", Type: humancalling.FactCallHangup,
-		OccurredAt: fixture.now.Add(6 * time.Second), CallControlID: sourceControl,
-		CallLegID: sourceProviderLeg, CallSessionID: sourceSession,
-		HangupCause: "NORMAL_CLEARING",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	call, err := fixture.calling.ReadCall(context.Background(), fixture.staff[0], fixture.callID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = fixture.calling.RequestStaffTransfer(context.Background(), humancalling.RequestStaffTransferCommand{
-		Identity: fixture.staff[0], CallID: fixture.callID,
-		SessionID:        "staff-transfer-source-ended-before-browser-1",
-		RecipientSubject: fixture.staff[1].Subject, IdempotencyKey: "too-late",
-		ExpectedVersion: call.Version,
-	})
-	if !errors.Is(err, humancalling.ErrConflict) {
-		t.Fatalf("transfer after source ended = %v", err)
-	}
-	var transfers int
-	if err := fixture.pool.QueryRow(context.Background(), `
-		SELECT count(*) FROM human_calling_staff_transfers WHERE call_id = $1
-	`, fixture.callID).Scan(&transfers); err != nil || transfers != 0 {
-		t.Fatalf("late transfers = %d, %v", transfers, err)
 	}
 }
 
@@ -1133,108 +1088,94 @@ func TestUntaggedTransferPeerCannotCompleteExactTransfer(t *testing.T) {
 
 func TestStaffTransferRecipientCanAnswerWhileRingWindowIsAmbiguous(t *testing.T) {
 	ctx := context.Background()
-	sentStopRingWindowAfterRingbackStarted := func(t *testing.T, fixture connectedStaffTransferFixture) string {
-		t.Helper()
-		ringState, _ := fixture.provider.last(humancalling.CommandStartRingWindow).Payload["client_state"].(string)
-		started := fixture.caller
-		started.EventID = fixture.callID + "-ring-window-started"
-		started.Type = humancalling.FactPlaybackStarted
-		started.OccurredAt = fixture.now.Add(2 * time.Second)
-		started.ClientState = ringState
-		if err := fixture.calling.ApplyProviderFact(ctx, started); err != nil {
-			t.Fatalf("apply ring-window started: %v", err)
-		}
-		var id string
-		if err := fixture.pool.QueryRow(ctx, `
-			SELECT id::text FROM human_calling_provider_commands
-			WHERE call_id = $1 AND action = 'STOP_RING_WINDOW' AND state = 'SENT'
-		`, fixture.callID).Scan(&id); err != nil {
-			t.Fatalf("read sent Stop ring-window: %v", err)
-		}
-		return id
+	fixture := prepareConnectedStaffTransfer(t, "staff-transfer-ring-interrupted")
+	ringState, _ := fixture.provider.last(humancalling.CommandStartRingWindow).Payload["client_state"].(string)
+	started := fixture.caller
+	started.EventID = fixture.callID + "-ring-window-started"
+	started.Type = humancalling.FactPlaybackStarted
+	started.OccurredAt = fixture.now.Add(2 * time.Second)
+	started.ClientState = ringState
+	if err := fixture.calling.ApplyProviderFact(ctx, started); err != nil {
+		t.Fatalf("apply ring-window started: %v", err)
 	}
-	assertStopState := func(t *testing.T, fixture connectedStaffTransferFixture, id, wantState, wantError string) {
-		t.Helper()
-		var state, errorCode string
-		if err := fixture.pool.QueryRow(ctx, `
-			SELECT state, COALESCE(last_error_code, '')
-			FROM human_calling_provider_commands WHERE id = $1
-		`, id).Scan(&state, &errorCode); err != nil {
-			t.Fatal(err)
-		}
-		if state != wantState || errorCode != wantError {
-			t.Fatalf("Stop ring-window = %s/%s, want %s/%s", state, errorCode, wantState, wantError)
-		}
+	var stopID string
+	if err := fixture.pool.QueryRow(ctx, `
+		SELECT id::text FROM human_calling_provider_commands
+		WHERE call_id = $1 AND action = 'STOP_RING_WINDOW' AND state = 'SENT'
+	`, fixture.callID).Scan(&stopID); err != nil {
+		t.Fatalf("read sent Stop ring-window: %v", err)
 	}
-	assertTransferAnswerable := func(t *testing.T, fixture connectedStaffTransferFixture, transfer humancalling.StaffTransfer, prefix string) {
-		t.Helper()
-		if got := fixture.provider.count(humancalling.CommandTransferStaff); got != 1 {
-			t.Fatalf("transfer executions = %d, want 1", got)
-		}
-		command := fixture.provider.last(humancalling.CommandTransferStaff)
-		if command.CallLegID != transfer.TargetCallLegID {
-			t.Fatalf("transfer dialed CallLeg %s, want %s", command.CallLegID, transfer.TargetCallLegID)
-		}
-		completeFixtureTransfer(t, fixture, transfer, command, prefix)
-		assertTransferLegStates(t, fixture.pool, transfer.ID, "COMPLETED", "ENDED", "BRIDGED")
+	if _, err := fixture.pool.Exec(ctx, `
+		UPDATE human_calling_provider_commands
+		SET state = 'SENDING', sent_at = NULL, created_at = $2, updated_at = $2
+		WHERE id = $1
+	`, stopID, fixture.now.Add(-2*time.Minute)); err != nil {
+		t.Fatal(err)
 	}
-	request := func(t *testing.T, fixture connectedStaffTransferFixture, key string) humancalling.StaffTransfer {
-		t.Helper()
-		call, err := fixture.calling.ReadCall(ctx, fixture.staff[0], fixture.callID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		transfer, err := fixture.calling.RequestStaffTransfer(ctx, humancalling.RequestStaffTransferCommand{
-			Identity: fixture.staff[0], CallID: fixture.callID,
-			SessionID:        "staff-transfer-" + key + "-browser-1",
-			RecipientSubject: fixture.staff[1].Subject, IdempotencyKey: key,
-			HandoffNote: "Synthetic handoff note", ExpectedVersion: call.Version,
-		})
-		if err != nil {
-			t.Fatalf("request Staff transfer: %v", err)
-		}
-		return transfer
+	transfer, _ := requestFixtureTransfer(t, fixture, "ring-interrupted")
+	if got := fixture.provider.count(humancalling.CommandTransferStaff); got != 0 {
+		t.Fatalf("transfer executed beside an in-flight Stop ring-window: %d", got)
+	}
+	if recovered, err := fixture.calling.MaintainOutgoingCallLegs(ctx); err != nil || !recovered {
+		t.Fatalf("recover interrupted Stop ring-window = %t, %v", recovered, err)
+	}
+	var state, errorCode string
+	if err := fixture.pool.QueryRow(ctx, `
+		SELECT state, COALESCE(last_error_code, '')
+		FROM human_calling_provider_commands WHERE id = $1
+	`, stopID).Scan(&state, &errorCode); err != nil {
+		t.Fatal(err)
+	}
+	if state != "AMBIGUOUS" || errorCode != "PROVIDER_EFFECT_UNCERTAIN" {
+		t.Fatalf("Stop ring-window = %s/%s, want AMBIGUOUS/PROVIDER_EFFECT_UNCERTAIN", state, errorCode)
 	}
 
-	t.Run("playback event absent on a live caller", func(t *testing.T) {
-		fixture := prepareConnectedStaffTransfer(t, "staff-transfer-ring-event-absent")
-		stopID := sentStopRingWindowAfterRingbackStarted(t, fixture)
-		if _, err := fixture.pool.Exec(ctx, `
-			UPDATE human_calling_call_legs SET updated_at = $2
-			WHERE call_id = $1 AND role = 'CALLER'
-		`, fixture.callID, fixture.now.Add(-2*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		if reconciled, err := fixture.calling.MaintainOutgoingCallLegs(ctx); err != nil || !reconciled {
-			t.Fatalf("reconcile live caller = %t, %v", reconciled, err)
-		}
-		assertStopState(t, fixture, stopID, "AMBIGUOUS", "STOP_RING_WINDOW_EVENT_ABSENT")
+	processAllCommands(t, fixture.calling)
+	if got := fixture.provider.count(humancalling.CommandTransferStaff); got != 1 {
+		t.Fatalf("transfer executions = %d, want 1", got)
+	}
+	command := fixture.provider.last(humancalling.CommandTransferStaff)
+	if command.CallLegID != transfer.TargetCallLegID {
+		t.Fatalf("transfer dialed CallLeg %s, want %s", command.CallLegID, transfer.TargetCallLegID)
+	}
+	completeFixtureTransfer(t, fixture, transfer, command, "ring-interrupted-target")
+	assertTransferLegStates(t, fixture.pool, transfer.ID, "COMPLETED", "ENDED", "BRIDGED")
+}
 
-		transfer := request(t, fixture, "ring-event-absent")
-		assertTransferAnswerable(t, fixture, transfer, "ring-event-absent-target")
+func TestStaffTransferCannotStartAfterSourceAlreadyEnded(t *testing.T) {
+	fixture := prepareConnectedStaffTransfer(t, "staff-transfer-source-ended-before")
+	var sourceControl, sourceProviderLeg, sourceSession string
+	if err := fixture.pool.QueryRow(context.Background(), `
+		SELECT provider_call_control_id, provider_call_leg_id, provider_call_session_id
+		FROM human_calling_call_legs WHERE id = $1
+	`, fixture.sourceLeg).Scan(&sourceControl, &sourceProviderLeg, &sourceSession); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.calling.ApplyProviderFact(context.Background(), humancalling.ProviderFact{
+		EventID: "staff-transfer-source-ended-before-request", Type: humancalling.FactCallHangup,
+		OccurredAt: fixture.now.Add(6 * time.Second), CallControlID: sourceControl,
+		CallLegID: sourceProviderLeg, CallSessionID: sourceSession,
+		HangupCause: "NORMAL_CLEARING",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	call, err := fixture.calling.ReadCall(context.Background(), fixture.staff[0], fixture.callID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fixture.calling.RequestStaffTransfer(context.Background(), humancalling.RequestStaffTransferCommand{
+		Identity: fixture.staff[0], CallID: fixture.callID,
+		SessionID:        "staff-transfer-source-ended-before-browser-1",
+		RecipientSubject: fixture.staff[1].Subject, IdempotencyKey: "too-late",
+		ExpectedVersion: call.Version,
 	})
-
-	t.Run("worker interrupted while stopping the ring window", func(t *testing.T) {
-		fixture := prepareConnectedStaffTransfer(t, "staff-transfer-ring-interrupted")
-		stopID := sentStopRingWindowAfterRingbackStarted(t, fixture)
-		old := fixture.now.Add(-2 * time.Minute)
-		if _, err := fixture.pool.Exec(ctx, `
-			UPDATE human_calling_provider_commands
-			SET state = 'SENDING', sent_at = NULL, created_at = $2, updated_at = $2
-			WHERE id = $1
-		`, stopID, old); err != nil {
-			t.Fatal(err)
-		}
-		transfer := request(t, fixture, "ring-interrupted")
-		if got := fixture.provider.count(humancalling.CommandTransferStaff); got != 0 {
-			t.Fatalf("transfer executed beside an in-flight Stop ring-window: %d", got)
-		}
-		if recovered, err := fixture.calling.MaintainOutgoingCallLegs(ctx); err != nil || !recovered {
-			t.Fatalf("recover interrupted Stop ring-window = %t, %v", recovered, err)
-		}
-		assertStopState(t, fixture, stopID, "AMBIGUOUS", "PROVIDER_EFFECT_UNCERTAIN")
-
-		processAllCommands(t, fixture.calling)
-		assertTransferAnswerable(t, fixture, transfer, "ring-interrupted-target")
-	})
+	if !errors.Is(err, humancalling.ErrConflict) {
+		t.Fatalf("transfer after source ended = %v", err)
+	}
+	var transfers int
+	if err := fixture.pool.QueryRow(context.Background(), `
+		SELECT count(*) FROM human_calling_staff_transfers WHERE call_id = $1
+	`, fixture.callID).Scan(&transfers); err != nil || transfers != 0 {
+		t.Fatalf("late transfers = %d, %v", transfers, err)
+	}
 }

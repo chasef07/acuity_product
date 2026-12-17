@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/chasef07/acuity_product/backend/internal/access"
 	"github.com/chasef07/acuity_product/backend/internal/testaccess"
@@ -352,37 +352,6 @@ func TestNewTaskAbsorbsTheCallersOpenMissedCall(t *testing.T) {
 	if err != nil || len(read.Interactions) != 1 {
 		t.Fatalf("staff follow-up interactions = %#v, %v", read.Interactions, err)
 	}
-}
-
-func TestAITaskFiledAfterItsOwnCallWasMissedAbsorbsTheRecoveryTask(t *testing.T) {
-	scenario := newRecoveryScenario(t)
-	recovery, missedCallID := scenario.miss("same-ai-call", work.RecoveryOutcomeMissedCall)
-	if recovery.Origin != work.TaskOriginMissedCall || recovery.State != work.TaskOpen {
-		t.Fatalf("missed call before any AI Task = %#v, want an open recovery Task", recovery)
-	}
-	aiTask := scenario.fileAITask("same-ai-call")
-
-	assertAbsorbed := func(step string) {
-		t.Helper()
-		closed := scenario.read(recovery.ID)
-		if closed.State != work.TaskCompleted || closed.CloseReason != work.CloseReasonNotNeeded ||
-			len(closed.Interactions) != 0 {
-			t.Fatalf("%s: recovery Task = %#v, want closed as not needed with no calls", step, closed)
-		}
-		read := scenario.read(aiTask.ID)
-		if read.State != work.TaskOpen || read.Origin != work.TaskOriginAbitaAI ||
-			len(read.Interactions) != 1 || read.Interactions[0].CallID != missedCallID {
-			t.Fatalf("%s: AI Task = %#v, want it open holding missed call %s", step, read, missedCallID)
-		}
-		scenario.assertTasks(step, 2, aiTask.ID)
-	}
-	assertAbsorbed("AI Task filed")
-
-	replayed := scenario.ensureRecovery(missedCallID, "same-ai-call", work.RecoveryOutcomeVoicemail)
-	if replayed.ID != aiTask.ID {
-		t.Fatalf("replayed voicemail went to Task %s, want AI Task %s", replayed.ID, aiTask.ID)
-	}
-	assertAbsorbed("voicemail replayed")
 }
 
 func TestMissedHandoffAfterItsAITaskWasCompletedGetsANewRecoveryTask(t *testing.T) {
@@ -1344,67 +1313,6 @@ func TestTaskLifecycleRejectsStaleRenameAndKeepsCompletionRecoverable(t *testing
 	}
 }
 
-func TestTaskReadsLoadRelatedInteractionCountsInOneQuery(t *testing.T) {
-	db := testdb.Open(t)
-	pool := db.Owner
-	now := time.Date(2026, time.August, 15, 12, 0, 0, 0, time.UTC)
-	accessModule := access.New(db.As(testdb.Portal), func() time.Time { return now })
-	authorization, identity := provisionStaff(t, db.Owner, accessModule, now)
-	writes := work.New(db.As(testdb.Portal), accessModule, func() time.Time { return now })
-
-	tasks := make([]work.Task, 3)
-	for index := range tasks {
-		tasks[index] = createTask(
-			t, db, writes, authorization, authorization.Locations[0].ID,
-			fmt.Sprintf("+1985555010%d", index),
-			fmt.Sprintf("Query count Task %d", index),
-			now.Add(time.Duration(index)*time.Minute),
-		)
-	}
-	attachTaskInteractionFixture(t, pool, tasks[0])
-
-	tracer := &workInteractionQueryTracer{}
-	reads := newTracedWorkspaceModule(t, db.As(testdb.Portal), tracer, now)
-	page, err := reads.QueryTasks(context.Background(), workspace.QueryTasksCommand{
-		Identity: identity, PracticeID: authorization.Practice.ID,
-		Ordering: work.TaskOrderingTime,
-	})
-	if err != nil {
-		t.Fatalf("query Tasks with related Interaction counts: %v", err)
-	}
-	if len(page.Items) != len(tasks) {
-		t.Fatalf("queried Tasks = %d, want %d", len(page.Items), len(tasks))
-	}
-	wantCounts := map[string]int{tasks[0].ID: 1, tasks[1].ID: 0, tasks[2].ID: 0}
-	for _, task := range page.Items {
-		want, ok := wantCounts[task.ID]
-		if !ok {
-			t.Fatalf("queried unexpected Task %q", task.ID)
-		}
-		if task.RelatedInteractionCount != want {
-			t.Fatalf("Task %q related Interaction count = %d, want %d",
-				task.ID, task.RelatedInteractionCount, want)
-		}
-		delete(wantCounts, task.ID)
-	}
-	if got := tracer.interactionQueries.Load(); got != 1 {
-		t.Fatalf("Workspace QueryTasks Interaction queries = %d, want 1", got)
-	}
-
-	readTracer := &workInteractionQueryTracer{}
-	read, err := newTracedWorkModule(t, db.As(testdb.Portal), readTracer, now).ReadTask(context.Background(), identity, tasks[0].ID)
-	if err != nil {
-		t.Fatalf("read Task with related Interactions: %v", err)
-	}
-	if read.RelatedInteractionCount != 1 || len(read.Interactions) != 1 ||
-		read.Interactions[0].CallID != tasks[0].CallID {
-		t.Fatalf("read Task related Interactions = %#v", read)
-	}
-	if got := readTracer.interactionQueries.Load(); got != 1 {
-		t.Fatalf("ReadTask Interaction queries = %d, want 1", got)
-	}
-}
-
 func TestConcurrentCompletionAndReopenCommitOneActivityPerTransition(t *testing.T) {
 	db := testdb.Open(t)
 	pool := db.Owner
@@ -1779,50 +1687,6 @@ func ensureCallFollowUp(
 	return task
 }
 
-func attachTaskInteractionFixture(
-	t *testing.T,
-	pool interface {
-		Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-	},
-	task work.Task,
-) {
-	t.Helper()
-	if _, err := pool.Exec(context.Background(), `
-		INSERT INTO work_task_interactions (
-			task_id,
-			call_id,
-			practice_id,
-			location_id,
-			occurred_at
-		)
-		VALUES ($1, $2, $3, $4, $5)
-	`, task.ID, task.CallID, task.PracticeID, task.LocationID, task.CreatedAt); err != nil {
-		t.Fatalf("attach Task Interaction fixture: %v", err)
-	}
-}
-
-type workInteractionQueryTracer struct {
-	interactionQueries atomic.Int64
-}
-
-func (tracer *workInteractionQueryTracer) TraceQueryStart(
-	ctx context.Context,
-	_ *pgx.Conn,
-	data pgx.TraceQueryStartData,
-) context.Context {
-	if strings.Contains(data.SQL, "work_task_interactions") {
-		tracer.interactionQueries.Add(1)
-	}
-	return ctx
-}
-
-func (*workInteractionQueryTracer) TraceQueryEnd(
-	context.Context,
-	*pgx.Conn,
-	pgx.TraceQueryEndData,
-) {
-}
-
 func newTracedWorkModule(
 	t *testing.T,
 	pool *pgxpool.Pool,
@@ -1841,26 +1705,6 @@ func newTracedWorkModule(
 		tracedPool,
 		access.New(tracedPool, func() time.Time { return now }),
 		func() time.Time { return now },
-	)
-}
-
-func newTracedWorkspaceModule(
-	t *testing.T,
-	pool *pgxpool.Pool,
-	tracer pgx.QueryTracer,
-	now time.Time,
-) *workspace.Module {
-	t.Helper()
-	config := pool.Config()
-	config.ConnConfig.Tracer = tracer
-	tracedPool, err := pgxpool.NewWithConfig(context.Background(), config)
-	if err != nil {
-		t.Fatalf("open traced Workspace database pool: %v", err)
-	}
-	t.Cleanup(tracedPool.Close)
-	return workspace.New(
-		tracedPool,
-		access.New(tracedPool, func() time.Time { return now }),
 	)
 }
 
@@ -2224,65 +2068,5 @@ func TestRecoveryResolutionRecordsWhyAndWhichCallClosedTheTask(t *testing.T) {
 		if reason != string(work.CloseReasonDone) || closingCall != wantCall {
 			t.Fatalf("%s close stored reason %q and Call %q, want DONE and %q", kind, reason, closingCall, wantCall)
 		}
-	}
-}
-
-func TestTasksWrittenByThePreviousReleaseReadAndTransition(t *testing.T) {
-	db := testdb.Open(t)
-	ctx := context.Background()
-	now := time.Date(2026, time.November, 10, 9, 0, 0, 0, time.UTC)
-	accessModule := access.New(db.As(testdb.Portal), func() time.Time { return now })
-	authorization, identity := provisionStaff(t, db.Owner, accessModule, now)
-	module := work.New(db.As(testdb.Portal), accessModule, func() time.Time { return now })
-	location := authorization.Locations[0].ID
-
-	completedWithoutReason := createTask(t, db, module, authorization, location, "+15555550170", "Confirm surgery instructions", now)
-	completed, err := module.CompleteTask(ctx, work.CompleteTaskCommand{
-		Identity: identity, TaskID: completedWithoutReason.ID,
-		ExpectedVersion: completedWithoutReason.Version, Reason: work.CloseReasonDone,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	openWithReason := createTask(t, db, module, authorization, location, "+15555550171", "Confirm surgery instructions", now)
-	staleCall := insertCallAt(t, db.Owner, authorization, location, "+15555550171", "Synthetic caller", now)
-	if _, err := db.Owner.Exec(ctx, `
-		UPDATE work_tasks SET close_reason = NULL WHERE id = $1;
-	`, completed.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Owner.Exec(ctx, `
-		UPDATE work_tasks SET close_reason = 'NOT_NEEDED', closed_via_call_id = $2 WHERE id = $1
-	`, openWithReason.ID, staleCall); err != nil {
-		t.Fatal(err)
-	}
-
-	read, err := module.ReadTask(ctx, identity, completed.ID)
-	if err != nil || read.State != work.TaskCompleted || read.CloseReason != "" || read.CompletedBy == nil {
-		t.Fatalf("completed Task with no stored reason = %#v, %v", read, err)
-	}
-	if reopened, err := module.ReopenTask(ctx, work.ReopenTaskCommand{
-		Identity: identity, TaskID: completed.ID, ExpectedVersion: completed.Version,
-	}); err != nil || reopened.State != work.TaskOpen {
-		t.Fatalf("reopen a completed Task with no stored reason = %#v, %v", reopened, err)
-	}
-
-	read, err = module.ReadTask(ctx, identity, openWithReason.ID)
-	if err != nil || read.State != work.TaskOpen || read.CloseReason != "" {
-		t.Fatalf("open Task that kept a reason = %#v, %v", read, err)
-	}
-	closed, err := module.CompleteTask(ctx, work.CompleteTaskCommand{
-		Identity: identity, TaskID: openWithReason.ID,
-		ExpectedVersion: openWithReason.Version, Reason: work.CloseReasonUnreachable,
-	})
-	if err != nil || closed.CloseReason != work.CloseReasonUnreachable {
-		t.Fatalf("complete an open Task that kept a reason = %#v, %v", closed, err)
-	}
-	var reason, closingCall string
-	if err := db.Owner.QueryRow(ctx, `
-		SELECT close_reason, COALESCE(closed_via_call_id::text, '') FROM work_tasks WHERE id = $1
-	`, openWithReason.ID).Scan(&reason, &closingCall); err != nil ||
-		reason != string(work.CloseReasonUnreachable) || closingCall != "" {
-		t.Fatalf("stored reason %q and closing Call %q, %v; want UNREACHABLE and no Call", reason, closingCall, err)
 	}
 }

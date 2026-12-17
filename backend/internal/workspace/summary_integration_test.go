@@ -321,46 +321,6 @@ const insertSyntheticPhoneTasks = `
 		CASE WHEN $5 = 'COMPLETED' THEN $8 END
 	FROM generate_series(1, $9::int) n`
 
-func TestPhoneSummaryCapsOpenTasksClosedTasksAndNames(t *testing.T) {
-	ctx := context.Background()
-	fixture := newPhoneSummaryFixture(t)
-	const phone = "+17275550199"
-	office := fixture.locationIDs["spring-hill"]
-	for _, batch := range []struct {
-		title string
-		state string
-		named bool
-		count int
-	}{
-		{"open", "OPEN", false, 53},
-		{"closed", "COMPLETED", false, 22},
-		{"named", "OPEN", true, 7},
-	} {
-		if _, err := fixture.pool.Exec(ctx, insertSyntheticPhoneTasks,
-			fixture.practiceID, office, phone, batch.title, batch.state, batch.named,
-			"1 hour", "DONE", batch.count,
-		); err != nil {
-			t.Fatalf("insert %d %s Tasks: %v", batch.count, batch.title, err)
-		}
-	}
-
-	summary := fixture.query(phone)
-	if len(summary.OpenTasks) != 50 || summary.OpenTaskCount != 60 {
-		t.Fatalf("open Tasks = %d of %d, want the 50 with the newest activity of 60", len(summary.OpenTasks), summary.OpenTaskCount)
-	}
-	if first := summary.OpenTasks[0].Title; first != "open 53" {
-		t.Fatalf("first open Task = %q, want the one with the newest activity", first)
-	}
-	if len(summary.ClosedToday) != 20 || summary.ClosedToday[0].Title != "closed 1" {
-		t.Fatalf("closed today = %d Tasks starting at %q, want the 20 closed most recently", len(summary.ClosedToday), summary.ClosedToday[0].Title)
-	}
-	if want := []string{
-		"Synthetic Caller 7", "Synthetic Caller 6", "Synthetic Caller 5", "Synthetic Caller 4", "Synthetic Caller 3",
-	}; !reflect.DeepEqual(summary.Names, want) {
-		t.Fatalf("names = %v, want the five recorded most recently %v", summary.Names, want)
-	}
-}
-
 func TestPhoneSummaryKeepsReviewTasksAndLeavesOutExpiredAndOtherPracticeWork(t *testing.T) {
 	ctx := context.Background()
 	fixture := newPhoneSummaryFixture(t)

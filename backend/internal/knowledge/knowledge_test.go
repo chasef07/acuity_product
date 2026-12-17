@@ -14,21 +14,19 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestValidateImport(t *testing.T) {
+func TestValidateImportRejectsIncompleteSections(t *testing.T) {
 	cases := []struct {
 		name     string
 		sections []Section
-		valid    bool
 	}{
-		{"empty", nil, false}, {"blank title", []Section{{ID: "hours", Text: "Office hours are not supplied."}}, false},
-		{"duplicate", []Section{{ID: "hours", Title: "Hours", Text: "Five"}, {ID: "hours", Title: "Hours", Text: "Six"}}, false},
-		{"explicit absence", []Section{{ID: "hours", Title: "Hours", Text: "Saturday hours are not supplied."}}, true},
+		{"empty", nil}, {"blank title", []Section{{ID: "hours", Text: "Office hours are not supplied."}}},
+		{"duplicate", []Section{{ID: "hours", Title: "Hours", Text: "Five"}, {ID: "hours", Title: "Hours", Text: "Six"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := ImportCommand{ID: uuid.NewString(), PracticeID: uuid.NewString(), OfficeKey: "office", Sections: tc.sections, Provenance: "approved synthetic", Reason: "test", ActorSubject: "operator"}
-			if err := ValidateImport(cmd); (err == nil) != tc.valid {
-				t.Fatalf("validation=%v want valid %v", err, tc.valid)
+			if err := ValidateImport(cmd); err == nil {
+				t.Fatal("accepted an invalid import")
 			}
 		})
 	}

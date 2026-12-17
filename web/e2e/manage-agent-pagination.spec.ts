@@ -18,9 +18,11 @@ test("changing call filters cancels old pages without unlocking the current page
   const flagged = call("+15555550103")
   const nextFlagged = call("+15555550104")
   const fresh = call("+15555550105")
+  const newest = call("+15555550106")
+  const last = call("+15555550107")
   const pending = new Map<string, Route>()
   const pageRequests: string[] = []
-  let allLoads = 0
+  let all = { calls: [first], nextCursor: "all-page-1" }
   await page.route("**/v1/agent-calls/query", async (route) => {
     const body = route.request().postDataJSON()
     if (body.knowledgeGapOnly || body.insuranceGapOnly) {
@@ -32,11 +34,7 @@ test("changing call filters cancels old pages without unlocking the current page
       pending.set(body.cursor, route)
       return
     }
-    if (!body.flaggedOnly) allLoads++
-    await route.fulfill({ json: {
-      calls: [body.flaggedOnly ? flagged : allLoads === 1 ? first : fresh],
-      nextCursor: body.flaggedOnly ? "flagged-page" : `all-page-${allLoads}`,
-    } })
+    await route.fulfill({ json: body.flaggedOnly ? { calls: [flagged], nextCursor: "flagged-page" } : all })
   })
   await signInAs(page, "selected@abita.test", "Synthetic Staff")
   await openAgentPage(page, "Calls")
@@ -49,23 +47,26 @@ test("changing call filters cancels old pages without unlocking the current page
   await more.click()
   await expect.poll(() => pending.has("flagged-page")).toBe(true)
   await pending.get("all-page-1")!.fulfill({ json: { calls: [stale], nextCursor: "" } })
-  await page.waitForTimeout(150)
   await expect(loading).toBeDisabled()
   await expect(more).toHaveCount(0)
   await pending.get("flagged-page")!.fulfill({ json: { calls: [nextFlagged], nextCursor: "" } })
   await expect(page.getByRole("button", { name: /Open call from/ })).toHaveCount(2)
   expect(pageRequests.filter(cursor => cursor === "flagged-page")).toHaveLength(1)
 
+  all = { calls: [fresh], nextCursor: "all-page-2" }
   await filter.click()
+  await expect(page.getByRole("button", { name: /Open call from \(555\) 555-0105/ })).toBeVisible()
   await more.click()
   await expect.poll(() => pending.has("all-page-2")).toBe(true)
+  all = { calls: [newest], nextCursor: "all-page-3" }
   await filter.click()
   await expect(page.getByRole("button", { name: /Open call from \(555\) 555-0103/ })).toBeVisible()
   await filter.click()
-  await expect(page.getByRole("button", { name: /Open call from \(555\) 555-0105/ })).toBeVisible()
-  await expect(more).toBeEnabled()
+  await expect(page.getByRole("button", { name: /Open call from \(555\) 555-0106/ })).toBeVisible()
   await pending.get("all-page-2")!.fulfill({ json: { calls: [stale], nextCursor: "" } })
-  await page.waitForTimeout(150)
-  await expect(page.getByRole("button", { name: /Open call from/ })).toHaveCount(1)
-  await expect(more).toBeEnabled()
+  await more.click()
+  await expect.poll(() => pending.has("all-page-3")).toBe(true)
+  await pending.get("all-page-3")!.fulfill({ json: { calls: [last], nextCursor: "" } })
+  await expect(page.getByRole("button", { name: /Open call from \(555\) 555-0107/ })).toBeVisible()
+  await expect(page.getByRole("button", { name: /Open call from/ })).toHaveCount(2)
 })
