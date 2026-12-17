@@ -2,6 +2,8 @@ package testdb
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -34,13 +36,7 @@ type DB struct {
 
 func Open(t *testing.T) *DB {
 	t.Helper()
-	owner := open(t, "")
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := migrations.ApplyRuntimeGrants(ctx, owner); err != nil {
-		t.Fatalf("apply runtime grants: %v", err)
-	}
-	return &DB{Owner: owner, t: t, pools: map[Role]*pgxpool.Pool{}}
+	return &DB{Owner: open(t, ""), t: t, pools: map[Role]*pgxpool.Pool{}}
 }
 
 func (db *DB) As(role Role) *pgxpool.Pool {
@@ -76,50 +72,74 @@ func OpenAsOwner(t *testing.T) *pgxpool.Pool {
 
 func URL(t *testing.T) string {
 	t.Helper()
-
-	databaseURL := os.Getenv("TEST_DATABASE_URL")
-	if databaseURL == "" {
-		t.Skip("TEST_DATABASE_URL is not set")
-	}
-	parsed, err := url.Parse(databaseURL)
-	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_URL: %v", err)
-	}
-	base, isTest := strings.CutSuffix(strings.TrimPrefix(parsed.Path, "/"), "_test")
-	if !isTest {
-		t.Fatalf("refusing to reset non-test database %q", parsed.Path)
-	}
-	directory, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("find test package: %v", err)
-	}
-	name := base + "_" + packageName(t, directory) + "_test"
-	if len(name) > 63 {
-		t.Fatalf("test database name %q exceeds 63 bytes", name)
-	}
-
+	server := serverURL(t)
+	name := packageDatabase(t, server)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	server, err := pgxpool.New(ctx, databaseURL)
-	if err != nil {
-		t.Fatalf("open TEST_DATABASE_URL: %v", err)
-	}
-	defer server.Close()
-	_, err = server.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize())
+	admin := connect(t, ctx, server.String())
+	defer func() { _ = admin.Close(context.Background()) }()
+	_, err := admin.Exec(ctx, "CREATE DATABASE "+quote(name))
 	var pgErr *pgconn.PgError
 	if err != nil && !(errors.As(err, &pgErr) && pgErr.Code == "42P04") {
 		t.Fatalf("create test database %s: %v", name, err)
 	}
-	parsed.Path = "/" + name
-	return parsed.String()
+	return databaseURL(server, name)
 }
 
-func packageName(t *testing.T, directory string) string {
+func serverURL(t *testing.T) *url.URL {
 	t.Helper()
+	value := os.Getenv("TEST_DATABASE_URL")
+	if value == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	parsed, err := url.Parse(value)
+	if err != nil {
+		t.Fatalf("parse TEST_DATABASE_URL: %v", err)
+	}
+	if !strings.HasSuffix(parsed.Path, "_test") {
+		t.Fatalf("refusing to reset non-test database %q", parsed.Path)
+	}
+	return parsed
+}
+
+func databaseURL(server *url.URL, name string) string {
+	named := *server
+	named.Path = "/" + name
+	return named.String()
+}
+
+func databaseName(t *testing.T, server *url.URL, suffix string) string {
+	t.Helper()
+	name := strings.TrimSuffix(strings.TrimPrefix(server.Path, "/"), "_test") + "_" + suffix + "_test"
+	if len(name) > 63 {
+		t.Fatalf("test database name %q exceeds 63 bytes", name)
+	}
+	return name
+}
+
+func packageDatabase(t *testing.T, server *url.URL) string {
+	t.Helper()
+	directory, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("find test package: %v", err)
+	}
+	relative, err := filepath.Rel(repositoryRoot(t), directory)
+	if err != nil {
+		t.Fatalf("locate test package: %v", err)
+	}
+	return databaseName(t, server, strings.NewReplacer("/", "_", "-", "_", ".", "_").Replace(relative))
+}
+
+func repositoryRoot(t *testing.T) string {
+	t.Helper()
+	directory, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("find test package: %v", err)
+	}
 	root := directory
 	for {
 		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
-			break
+			return root
 		}
 		parent := filepath.Dir(root)
 		if parent == root {
@@ -127,18 +147,47 @@ func packageName(t *testing.T, directory string) string {
 		}
 		root = parent
 	}
-	relative, err := filepath.Rel(root, directory)
+}
+
+func quote(name string) string {
+	return pgx.Identifier{name}.Sanitize()
+}
+
+func connect(t *testing.T, ctx context.Context, target string) *pgx.Conn {
+	t.Helper()
+	connection, err := pgx.Connect(ctx, target)
 	if err != nil {
-		t.Fatalf("locate test package: %v", err)
+		t.Fatalf("connect to test database server: %v", err)
 	}
-	return strings.NewReplacer("/", "_", "-", "_", ".", "_").Replace(relative)
+	return connection
+}
+
+func lockName(t *testing.T, ctx context.Context, admin *pgx.Conn, name string) {
+	t.Helper()
+	if _, err := admin.Exec(ctx, `SELECT pg_advisory_lock(4524, hashtext($1))`, name); err != nil {
+		t.Fatalf("lock test database %s: %v", name, err)
+	}
 }
 
 func open(t *testing.T, last string) *pgxpool.Pool {
 	t.Helper()
+	server := serverURL(t)
+	name := packageDatabase(t, server)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	admin := connect(t, ctx, server.String())
+	t.Cleanup(func() { _ = admin.Close(context.Background()) })
+	lockName(t, ctx, admin, name)
 
-	databaseURL := URL(t)
-	config, err := pgxpool.ParseConfig(databaseURL)
+	template := "template1"
+	if last == "" {
+		template = migratedTemplate(t, ctx, server, admin)
+	} else {
+		createRoles(t, ctx, admin)
+	}
+	recreate(t, ctx, admin, name, template)
+
+	config, err := pgxpool.ParseConfig(databaseURL(server, name))
 	if err != nil {
 		t.Fatalf("parse pool config: %v", err)
 	}
@@ -151,57 +200,86 @@ func open(t *testing.T, last string) *pgxpool.Pool {
 			t.Errorf("illegal Call transition: %s", notice.Message)
 		}
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
 	}
 	t.Cleanup(pool.Close)
+	if last != "" {
+		if err := migrations.ApplyThrough(ctx, pool, last); err != nil {
+			t.Fatalf("apply migrations: %v", err)
+		}
+	}
+	return pool
+}
 
-	var lock *pgxpool.Conn
-	for {
-		candidate, err := pool.Acquire(ctx)
+func recreate(t *testing.T, ctx context.Context, admin *pgx.Conn, name, template string) {
+	t.Helper()
+	if _, err := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+quote(name)+" WITH (FORCE)"); err != nil {
+		t.Fatalf("drop test database %s: %v", name, err)
+	}
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+quote(name)+" TEMPLATE "+quote(template)); err != nil {
+		t.Fatalf("create test database %s: %v", name, err)
+	}
+}
+
+func migratedTemplate(t *testing.T, ctx context.Context, server *url.URL, admin *pgx.Conn) string {
+	t.Helper()
+	template := databaseName(t, server, "template_"+migrationsDigest(t))
+	lockName(t, ctx, admin, template)
+	defer func() {
+		_, _ = admin.Exec(context.Background(), `SELECT pg_advisory_unlock(4524, hashtext($1))`, template)
+	}()
+	var ready bool
+	if err := admin.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, template).Scan(&ready); err != nil {
+		t.Fatalf("find migrated template: %v", err)
+	}
+	if ready {
+		return template
+	}
+
+	createRoles(t, ctx, admin)
+	building := strings.TrimSuffix(template, "_test") + "_new_test"
+	recreate(t, ctx, admin, building, "template1")
+	pool, err := pgxpool.New(ctx, databaseURL(server, building))
+	if err != nil {
+		t.Fatalf("open migrated template: %v", err)
+	}
+	err = migrations.Apply(ctx, pool)
+	if err == nil {
+		err = migrations.ApplyRuntimeGrants(ctx, pool)
+	}
+	pool.Close()
+	if err != nil {
+		t.Fatalf("migrate template: %v", err)
+	}
+	if _, err := admin.Exec(ctx, "ALTER DATABASE "+quote(building)+" RENAME TO "+quote(template)); err != nil {
+		t.Fatalf("publish migrated template: %v", err)
+	}
+	return template
+}
+
+func migrationsDigest(t *testing.T) string {
+	t.Helper()
+	directory := filepath.Join(repositoryRoot(t), "backend", "internal", "migrations")
+	files, err := filepath.Glob(filepath.Join(directory, "sql", "*.sql"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("list migrations in %s: %v", directory, err)
+	}
+	digest := sha256.New()
+	for _, file := range append(files, filepath.Join(directory, "database-grants.sql")) {
+		content, err := os.ReadFile(file)
 		if err != nil {
-			t.Fatalf("acquire test database lock connection: %v", err)
+			t.Fatalf("read migration: %v", err)
 		}
-		var acquired bool
-		if err := candidate.QueryRow(
-			ctx,
-			`SELECT pg_try_advisory_lock(4524)`,
-		).Scan(&acquired); err != nil {
-			candidate.Release()
-			t.Fatalf("lock test database: %v", err)
-		}
-		if acquired {
-			lock = candidate
-			break
-		}
-		candidate.Release()
-		select {
-		case <-ctx.Done():
-			t.Fatalf("lock test database: %v", ctx.Err())
-		case <-time.After(10 * time.Millisecond):
-		}
+		_, _ = fmt.Fprintf(digest, "%s %d\n%s", filepath.Base(file), len(content), content)
 	}
-	t.Cleanup(func() {
-		unlockContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, _ = lock.Exec(unlockContext, `SELECT pg_advisory_unlock(4524)`)
-		lock.Release()
-	})
+	return hex.EncodeToString(digest.Sum(nil))[:12]
+}
 
-	migrationContext, cancelMigration := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancelMigration()
-	if _, err := lock.Exec(migrationContext, `
-		DROP SCHEMA IF EXISTS auth CASCADE;
-		DROP SCHEMA public CASCADE;
-		CREATE SCHEMA public
-	`); err != nil {
-		t.Fatalf("reset test database: %v", err)
-	}
-	if _, err := lock.Exec(migrationContext, `
+func createRoles(t *testing.T, ctx context.Context, admin *pgx.Conn) {
+	t.Helper()
+	if _, err := admin.Exec(ctx, `
 		DO $roles$
 		DECLARE
 			role_name text;
@@ -227,33 +305,4 @@ func open(t *testing.T, last string) *pgxpool.Pool {
 	`); err != nil {
 		t.Fatalf("create runtime database roles: %v", err)
 	}
-	var migrationErr error
-	if last == "" {
-		migrationErr = migrations.Apply(migrationContext, pool)
-	} else {
-		migrationErr = migrations.ApplyThrough(migrationContext, pool, last)
-	}
-	if migrationErr != nil {
-		t.Fatalf("apply migrations: %v; open transactions: %s", migrationErr, openTransactions(lock))
-	}
-	return pool
-}
-
-func openTransactions(lock *pgxpool.Conn) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	var sessions string
-	if err := lock.QueryRow(ctx, `
-		SELECT COALESCE(string_agg(
-			format('pid=%s state=%s since=%s query=%s', pid, state, xact_start, left(query, 120)),
-			'; '
-		), 'none')
-		FROM pg_stat_activity
-		WHERE datname = current_database()
-			AND pid <> pg_backend_pid()
-			AND xact_start IS NOT NULL
-	`).Scan(&sessions); err != nil {
-		return fmt.Sprintf("unavailable: %v", err)
-	}
-	return sessions
 }
