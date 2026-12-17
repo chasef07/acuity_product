@@ -32,7 +32,6 @@ const (
 type VoicemailAudioState string
 
 const (
-	VoicemailProcessing  VoicemailAudioState = "PROCESSING"
 	VoicemailReady       VoicemailAudioState = "READY"
 	VoicemailUnavailable VoicemailAudioState = "UNAVAILABLE"
 

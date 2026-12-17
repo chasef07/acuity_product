@@ -13,7 +13,6 @@ import (
 type RecordingAudioState string
 
 const (
-	RecordingProcessing  RecordingAudioState = "PROCESSING"
 	RecordingReady       RecordingAudioState = "READY"
 	RecordingUnavailable RecordingAudioState = "UNAVAILABLE"
 	RecordingExpired     RecordingAudioState = "EXPIRED"

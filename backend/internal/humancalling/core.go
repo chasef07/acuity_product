@@ -188,7 +188,6 @@ const (
 type CallEntryPoint string
 
 const (
-	CallEntryAIHandoff  CallEntryPoint = "AI_HANDOFF"
 	CallEntryTask       CallEntryPoint = "TASK"
 	CallEntryStandalone CallEntryPoint = "STANDALONE"
 )
