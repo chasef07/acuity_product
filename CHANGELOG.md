@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.11.6](https://github.com/chasef07/acuity_product/compare/v3.11.5...v3.11.6) (2026-12-18)
+
+
+### Bug Fixes
+
+* **web:** release Node.js 26.15.1 security update (CVE-2026-143945) ([9ca18f6](https://github.com/chasef07/acuity_product/commit/9ca18f6e73bbb2b0bc638622f706b109238cd94b))
+
 ## [3.11.5](https://github.com/chasef07/acuity_product/compare/v3.11.4...v3.11.5) (2026-12-17)
 
 
