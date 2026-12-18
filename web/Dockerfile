@@ -1,4 +1,4 @@
-FROM node:26.12.1-alpine AS base
+FROM node:26.15.1-alpine AS base
 
 RUN npm install --global pnpm@12.15.0
 
@@ -20,7 +20,7 @@ COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 RUN pnpm build
 
-FROM node:26.12.1-alpine AS runtime
+FROM node:26.15.1-alpine AS runtime
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
