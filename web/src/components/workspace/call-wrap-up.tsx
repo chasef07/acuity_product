@@ -119,7 +119,36 @@ export function CallWrapUpView({
   titleID?: string
   primaryRef?: Ref<HTMLButtonElement>
 }) {
-  const [state, setState] = useState<WrapUpState>({ ticks: new Map(), followUp: false })
+  const loaded = summary.status === "ready" ? summary.data : undefined
+  const names = phoneNames(loaded?.names ?? [], call.displayName)
+  const callTaskID = call.entryPoint === "TASK" ? call.taskId : undefined
+  const ownTask =
+    callTask?.status === "ready"
+      ? callTask.data.state === "OPEN"
+        ? callTask.data
+        : undefined
+      : loaded?.openTasks.find((task) => task.id === callTaskID)
+  const autoTickCandidate =
+    !settled && durationSeconds !== undefined && durationSeconds >= 15 ? ownTask : undefined
+  const [autoTickedID, setAutoTickedID] = useState(() => autoTickCandidate?.id ?? "")
+  const [state, setState] = useState<WrapUpState>(() => ({
+    ticks: autoTickCandidate
+      ? new Map([[autoTickCandidate.id, { reason: "DONE", expectedVersion: autoTickCandidate.version }]])
+      : new Map(),
+    followUp: false,
+  }))
+  if (autoTickCandidate && autoTickedID !== autoTickCandidate.id) {
+    setAutoTickedID(autoTickCandidate.id)
+    setState((current) => {
+      if (current.ticks.has(autoTickCandidate.id)) return current
+      const ticks = new Map(current.ticks)
+      ticks.set(autoTickCandidate.id, {
+        reason: "DONE",
+        expectedVersion: autoTickCandidate.version,
+      })
+      return { ...current, ticks }
+    })
+  }
   const shortfall = settled?.shortfall
   const [appliedShortfall, setAppliedShortfall] = useState(shortfall)
   if (shortfall !== appliedShortfall) {
@@ -133,15 +162,6 @@ export function CallWrapUpView({
       }))
     }
   }
-  const loaded = summary.status === "ready" ? summary.data : undefined
-  const names = phoneNames(loaded?.names ?? [], call.displayName)
-  const callTaskID = call.entryPoint === "TASK" ? call.taskId : undefined
-  const ownTask =
-    callTask?.status === "ready"
-      ? callTask.data.state === "OPEN"
-        ? callTask.data
-        : undefined
-      : loaded?.openTasks.find((task) => task.id === callTaskID)
   const tasks = [
     ...(ownTask ? [ownTask] : []),
     ...(loaded?.openTasks ?? []).filter(
@@ -184,6 +204,18 @@ export function CallWrapUpView({
   const finish = () =>
     settled ? onDismiss() : onSave(wrapUpRequest(call, { ticks: new Map(), followUp }))
   const closeTicked = () => onSave(wrapUpRequest(call, { ticks: ticked, followUp }))
+  const closeAll = () =>
+    onSave(
+      wrapUpRequest(call, {
+        ticks: new Map(
+          tasks.map((task) => [
+            task.id,
+            ticked.get(task.id) ?? { reason: "DONE", expectedVersion: task.version },
+          ]),
+        ),
+        followUp,
+      }),
+    )
 
   return (
     <>
@@ -307,6 +339,11 @@ export function CallWrapUpView({
         {ticked.size > 0 && (
           <Button variant="ghost" disabled={saving} onClick={finish}>
             Keep all open
+          </Button>
+        )}
+        {tasks.length > 1 && ticked.size < tasks.length && (
+          <Button variant="outline" data-testid="call-wrap-up-close-all" disabled={saving} onClick={closeAll}>
+            {`Close all ${tasks.length}`}
           </Button>
         )}
         <Button ref={primaryRef} disabled={saving} onClick={ticked.size > 0 ? closeTicked : finish}>

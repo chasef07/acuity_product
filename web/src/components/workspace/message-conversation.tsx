@@ -22,8 +22,9 @@ import {
 } from "@/components/ui/message-scroller"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import type { Task } from "@/lib/api/generated/types.gen"
+import type { ConversationTimelineItem, Task } from "@/lib/api/generated/types.gen"
 import { useEngagementSummary, useEngagementTimeline } from "@/lib/clients/engagement"
+import { completePatientTasks } from "@/lib/clients/tasks"
 import { formatDayDivider } from "@/lib/format-time"
 import {
   type NumberHistory,
@@ -33,11 +34,27 @@ import {
 } from "@/lib/workspace-history"
 
 import { MessageComposer } from "./message-composer"
+import { offersTaskCloseMenu } from "./task-close-menu"
 import { TimelineEntry } from "./timeline-entry"
 
 const latestThreshold = 72
 
 const noTasks: Task[] = []
+
+function openTasksFromTimeline(items: readonly ConversationTimelineItem[]): Task[] {
+  const byID = new Map<string, Task>()
+  const visit = (item: ConversationTimelineItem) => {
+    if (item.task) {
+      const existing = byID.get(item.task.id)
+      if (!existing || item.task.version > existing.version) {
+        byID.set(item.task.id, item.task)
+      }
+    }
+    item.entries?.forEach(visit)
+  }
+  items.forEach(visit)
+  return [...byID.values()].filter((task) => task.state === "OPEN")
+}
 
 type ConversationProps = {
   reviewKey: string
@@ -103,6 +120,9 @@ function Conversation({
   const currentTasks = summary.status === "ready"
     ? [...summary.data.openTasks, ...summary.data.closedToday]
     : noTasks
+  const closableOpenTasks = (
+    summary.status === "ready" ? summary.data.openTasks : openTasksFromTimeline(items)
+  ).filter(offersTaskCloseMenu)
   const scroller = useRef<HTMLDivElement | null>(null)
   const reviewSeenAt = useRef(0)
   useEffect(() => {
@@ -298,6 +318,16 @@ function Conversation({
               ? "Outbound messaging is blocked after STOP"
               : ""
         }
+        openTaskCount={closableOpenTasks.length}
+        onCloseTasks={async () => {
+          const outcome = await completePatientTasks(phone, closableOpenTasks, "DONE")
+          void refresh()
+          if (awayFromLatest) void summary.retry()
+          if (!outcome.ok) {
+            return "Message sent, but open Tasks could not be closed."
+          }
+          return undefined
+        }}
         onSent={(message) => {
           setAwayFromLatest(false)
           showSent(message)

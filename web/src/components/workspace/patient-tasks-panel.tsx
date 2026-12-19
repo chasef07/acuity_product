@@ -141,6 +141,7 @@ export function PatientTasksPanelView({
   const section = useRef<HTMLElement>(null)
   const closing = useRef<{ taskID: string; index: number }>(undefined)
   const [showAll, setShowAll] = useState(false)
+  const [promptAfterCloseTaskID, setPromptAfterCloseTaskID] = useState("")
   const loaded = summary.status === "ready" ? summary.data : undefined
   const listed = useMemo(() => {
     if (!loaded) return undefined
@@ -207,8 +208,17 @@ export function PatientTasksPanelView({
 
   const complete = (task: Task, reason: StaffTaskCloseReason) => {
     closing.current = { taskID: task.id, index: open.indexOf(task) }
+    setPromptAfterCloseTaskID(task.id)
     onComplete(task, reason)
   }
+  const closableRemaining = open.filter(offersTaskCloseMenu)
+  const showSiblingPrompt = Boolean(
+    onCloseAll &&
+      promptAfterCloseTaskID &&
+      closableRemaining.length > 0 &&
+      !open.some((task) => task.id === promptAfterCloseTaskID) &&
+      !completion.errors[promptAfterCloseTaskID],
+  )
 
   return (
     <div className={cn("flex min-h-0 min-w-0 flex-col gap-3", className)}>
@@ -220,15 +230,18 @@ export function PatientTasksPanelView({
           trigger={
             <Button
               size="xs"
-              variant="ghost"
+              variant="outline"
               data-testid="close-all-tasks"
-              className="ml-auto text-muted-foreground"
+              className="ml-auto"
               disabled={closingAll}
               aria-busy={closingAll || undefined}
             />
           }
           reasons={taskCloseAllReasons}
-          onClose={(reason) => onCloseAll(open, reason)}
+          onClose={(reason) => {
+            setPromptAfterCloseTaskID("")
+            onCloseAll(open, reason)
+          }}
         >
           {closingAll && <Spinner data-icon="inline-start" />}
           {capped ? `Close these ${open.length}` : "Close all"}
@@ -237,6 +250,40 @@ export function PatientTasksPanelView({
     >
       {closeAllFailure && (
         <p role="alert" className="mb-1 text-xs text-destructive">{closeAllFailure}</p>
+      )}
+      {showSiblingPrompt && onCloseAll && (
+        <div
+          data-testid="sibling-tasks-prompt"
+          className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-2.5 py-2 text-xs"
+        >
+          <span className="text-foreground">
+            {closableRemaining.length === 1
+              ? "1 other open Task for this patient."
+              : `${closableRemaining.length} other open Tasks for this patient.`}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={closingAll}
+              onClick={() => setPromptAfterCloseTaskID("")}
+            >
+              Keep open
+            </Button>
+            <Button
+              size="xs"
+              variant="default"
+              disabled={closingAll}
+              onClick={() => {
+                setPromptAfterCloseTaskID("")
+                onCloseAll(closableRemaining, "DONE")
+              }}
+            >
+              {closingAll && <Spinner data-icon="inline-start" />}
+              {closableRemaining.length === 1 ? "Close it too" : `Close all ${closableRemaining.length}`}
+            </Button>
+          </div>
+        </div>
       )}
       {summary.status === "ready" && summary.refreshFailure && (
         <p role="alert" className="text-xs text-destructive">
