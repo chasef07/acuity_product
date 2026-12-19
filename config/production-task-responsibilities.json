@@ -35,7 +35,27 @@
           "Role": "primary"
         },
         {
+          "Email": "abita.insurance@abitaeye.com",
+          "Category": "documentation",
+          "Role": "primary"
+        },
+        {
+          "Email": "doralreception@abitaeye.com",
+          "Category": "documentation",
+          "Role": "primary"
+        },
+        {
           "Email": "jianna@abitaeye.com",
+          "Category": "medication",
+          "Role": "primary"
+        },
+        {
+          "Email": "abita.insurance@abitaeye.com",
+          "Category": "medication",
+          "Role": "primary"
+        },
+        {
+          "Email": "doralreception@abitaeye.com",
           "Category": "medication",
           "Role": "primary"
         },
@@ -50,12 +70,32 @@
           "Role": "primary"
         },
         {
+          "Email": "abita.insurance@abitaeye.com",
+          "Category": "pre_op",
+          "Role": "primary"
+        },
+        {
+          "Email": "doralreception@abitaeye.com",
+          "Category": "pre_op",
+          "Role": "primary"
+        },
+        {
           "Email": "drbach@abitaeye.com",
           "Category": "post_op",
           "Role": "primary"
         },
         {
           "Email": "aileen@abitaeye.com",
+          "Category": "post_op",
+          "Role": "primary"
+        },
+        {
+          "Email": "abita.insurance@abitaeye.com",
+          "Category": "post_op",
+          "Role": "primary"
+        },
+        {
+          "Email": "doralreception@abitaeye.com",
           "Category": "post_op",
           "Role": "primary"
         },
@@ -120,6 +160,16 @@
           "Role": "primary"
         },
         {
+          "Email": "abita.insurance@abitaeye.com",
+          "Category": "referrals",
+          "Role": "primary"
+        },
+        {
+          "Email": "doralreception@abitaeye.com",
+          "Category": "referrals",
+          "Role": "primary"
+        },
+        {
           "Email": "doraloffice@abitaeye.com",
           "Category": "other",
           "Role": "primary"
@@ -151,6 +201,11 @@
         },
         {
           "Email": "hollywoodreception@abitaeye.com",
+          "Category": "insurance",
+          "Role": "primary"
+        },
+        {
+          "Email": "abita.insurance@abitaeye.com",
           "Category": "insurance",
           "Role": "primary"
         }
@@ -190,7 +245,27 @@
           "Role": "primary"
         },
         {
+          "Email": "abita.insurance@abitaeye.com",
+          "Category": "documentation",
+          "Role": "primary"
+        },
+        {
+          "Email": "doralreception@abitaeye.com",
+          "Category": "documentation",
+          "Role": "primary"
+        },
+        {
           "Email": "jianna@abitaeye.com",
+          "Category": "medication",
+          "Role": "primary"
+        },
+        {
+          "Email": "abita.insurance@abitaeye.com",
+          "Category": "medication",
+          "Role": "primary"
+        },
+        {
+          "Email": "doralreception@abitaeye.com",
           "Category": "medication",
           "Role": "primary"
         },
@@ -205,12 +280,32 @@
           "Role": "primary"
         },
         {
+          "Email": "abita.insurance@abitaeye.com",
+          "Category": "pre_op",
+          "Role": "primary"
+        },
+        {
+          "Email": "doralreception@abitaeye.com",
+          "Category": "pre_op",
+          "Role": "primary"
+        },
+        {
           "Email": "drbach@abitaeye.com",
           "Category": "post_op",
           "Role": "primary"
         },
         {
           "Email": "aileen@abitaeye.com",
+          "Category": "post_op",
+          "Role": "primary"
+        },
+        {
+          "Email": "abita.insurance@abitaeye.com",
+          "Category": "post_op",
+          "Role": "primary"
+        },
+        {
+          "Email": "doralreception@abitaeye.com",
           "Category": "post_op",
           "Role": "primary"
         },
@@ -275,6 +370,16 @@
           "Role": "primary"
         },
         {
+          "Email": "abita.insurance@abitaeye.com",
+          "Category": "referrals",
+          "Role": "primary"
+        },
+        {
+          "Email": "doralreception@abitaeye.com",
+          "Category": "referrals",
+          "Role": "primary"
+        },
+        {
           "Email": "doraloffice@abitaeye.com",
           "Category": "other",
           "Role": "primary"
@@ -306,6 +411,11 @@
         },
         {
           "Email": "hollywoodreception@abitaeye.com",
+          "Category": "insurance",
+          "Role": "primary"
+        },
+        {
+          "Email": "abita.insurance@abitaeye.com",
           "Category": "insurance",
           "Role": "primary"
         }
