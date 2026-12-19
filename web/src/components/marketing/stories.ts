@@ -1,5 +1,7 @@
 export const liveKitCaseStudyUrl =
   "https://livekit.com/blog/how-acuity-health-transforms-patient-access-with-livekit-voice-agents"
+export const advancedMdListingUrl =
+  "https://www.advancedmd.com/integrations/marketplace/acuity-health/"
 export const modMedListingUrl =
   "https://modmed.my.site.com/synapsysmarketplace/s/partner-app/a9YUW000000jfGj2AI/data-buddies-solutions-llc"
 

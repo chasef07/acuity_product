@@ -498,8 +498,7 @@
   transform: translateY(-1px);
 }
 
-.textLink,
-.inlineArrowLink {
+.textLink {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -509,20 +508,6 @@
   letter-spacing: -0.035em;
 }
 
-.textLink {
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-
-.sectionHeader {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.65fr);
-  align-items: end;
-  gap: 70px;
-}
-
-.sectionHeader h1,
-.sectionHeader h2,
 .foundersSection h2,
 .inquirySection h1 {
   margin: 0;
@@ -532,119 +517,6 @@
   letter-spacing: -0.04em;
   line-height: 1.05;
   text-wrap: balance;
-}
-
-.sectionHeader > p {
-  max-width: 510px;
-  margin: 0 0 8px;
-  color: var(--marketing-ink-soft);
-  font-size: 1.06rem;
-  line-height: 1.7;
-}
-
-.inlineArrowLink {
-  border-bottom: 1px solid var(--marketing-line);
-  padding-bottom: 6px;
-}
-
-.integrationsSection {
-  padding: clamp(64px, 8vw, 112px) var(--edge);
-  scroll-margin-top: 140px;
-}
-
-.platformActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 20px 32px;
-  margin-top: 36px;
-}
-
-.platformActions svg {
-  flex-shrink: 0;
-}
-
-.platformDetails {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px;
-  margin-top: clamp(48px, 6vw, 80px);
-}
-
-.platformDetails article {
-  padding-top: 24px;
-  border-top: 1px solid var(--marketing-line);
-}
-
-.platformDetails h2 {
-  margin: 0;
-  font-size: 1.2rem;
-  font-weight: 550;
-  letter-spacing: -0.025em;
-  line-height: 1.4;
-}
-
-.platformDetails p {
-  margin: 14px 0 0;
-  color: var(--marketing-ink-soft);
-  font-size: 1rem;
-  line-height: 1.7;
-}
-
-.customIntegration h2 {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 550;
-  letter-spacing: -0.025em;
-}
-
-.integrationDescription {
-  margin: 20px 0 24px;
-  color: var(--marketing-ink-soft);
-  font-size: 1rem;
-  line-height: 1.7;
-}
-
-.customIntegration {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 32px;
-  margin-top: clamp(36px, 5vw, 64px);
-  padding-top: clamp(28px, 4vw, 44px);
-  border-top: 1px solid var(--marketing-line);
-  scroll-margin-top: 140px;
-}
-
-.customIntegration > div {
-  max-width: 68ch;
-}
-
-.customIntegration .integrationDescription {
-  margin-bottom: 0;
-}
-
-.customIntegration > a {
-  flex-shrink: 0;
-}
-
-@media (max-width: 860px) {
-  .platformDetails {
-    grid-template-columns: 1fr;
-  }
-
-  .customIntegration {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 24px;
-  }
-}
-
-@media (max-width: 640px) {
-  .integrationsSection {
-    padding-right: 24px;
-    padding-left: 24px;
-  }
 }
 
 .siteFooter {
@@ -1441,7 +1313,6 @@
     padding-top: 0;
   }
 
-  .sectionHeader,
   .foundingStory,
   .principlesSection,
   .speakingSection,
@@ -1525,10 +1396,6 @@
   .inquirySection {
     padding-right: 24px;
     padding-left: 24px;
-  }
-
-  .sectionHeader {
-    gap: 28px;
   }
 
   .siteFooter {
@@ -1628,60 +1495,6 @@
 
   .mobileMenu {
     animation: none;
-  }
-}
-
-.integrationEditorial {
-  padding: clamp(64px, 7vw, 100px) var(--edge);
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
-  gap: clamp(40px, 8vw, 120px);
-  border-bottom: 1px solid var(--marketing-line);
-}
-
-.integrationEditorial h2 {
-  margin: 0;
-  max-width: 440px;
-  font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
-  font-size: clamp(2.25rem, 3.3vw, 3rem);
-  font-weight: 300;
-  letter-spacing: -0.04em;
-  line-height: 1.08;
-  text-wrap: balance;
-}
-
-.eligibilityAnswers {
-  display: grid;
-  gap: 32px;
-}
-
-.eligibilityAnswers h3 {
-  margin: 0 0 12px;
-  font-size: 1.15rem;
-  font-weight: 550;
-}
-
-.eligibilityAnswers p {
-  margin: 0;
-  color: var(--marketing-ink-soft);
-  line-height: 1.65;
-}
-
-.eligibilityAnswers p a {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
-@media (max-width: 860px) {
-  .integrationEditorial {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 640px) {
-  .integrationEditorial {
-    padding-right: 24px;
-    padding-left: 24px;
   }
 }
 

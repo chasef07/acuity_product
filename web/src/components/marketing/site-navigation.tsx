@@ -67,17 +67,22 @@ const navigation: NavigationItem[] = [
       {
         href: "/integrations",
         label: "All integrations",
-        description: "EHR, PMS, clearinghouse, and voice partners.",
+        description: "EHR, PMS, and voice partners.",
       },
       {
         href: "/integrations/advancedmd",
         label: "AdvancedMD",
-        description: "Patient calls become appointments.",
+        description: "Marketplace partner. Calls become appointments.",
       },
       {
-        href: "/integrations/stedi",
-        label: "Stedi",
-        description: "Healthcare clearinghouse partner.",
+        href: "/integrations#modmed",
+        label: "ModMed",
+        description: "Listed on the SynapSYS Marketplace.",
+      },
+      {
+        href: "/integrations#livekit",
+        label: "LiveKit",
+        description: "The voice infrastructure behind every agent.",
       },
     ],
   },
