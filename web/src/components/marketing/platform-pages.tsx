@@ -30,37 +30,41 @@ import styles from "./platform.module.css"
 
 type PlateTone = "dark" | "light"
 
-function Plate({
+export function Plate({
   src,
   tone,
   sizes,
   className,
+  id,
   children,
 }: {
   src: string
   tone: PlateTone
   sizes: string
   className?: string
+  id?: string
   children?: ReactNode
 }) {
   return (
-    <div className={`${styles.plate} ${className ?? ""}`} data-tone={tone}>
+    <div className={`${styles.plate} ${className ?? ""}`} data-tone={tone} id={id}>
       <Image className={styles.plateImage} src={src} alt="" fill sizes={sizes} />
       {children}
     </div>
   )
 }
 
-function PageHero({
+export function PageHero({
   plate,
   eyebrow,
   title,
   lead,
+  actions,
 }: {
   plate: string
   eyebrow: string
   title: string
   lead: string
+  actions?: ReactNode
 }) {
   return (
     <section className={styles.plateHero}>
@@ -72,6 +76,7 @@ function PageHero({
       <div className={styles.plateHeroCopy}>
         <h1>{title}</h1>
         <p>{lead}</p>
+        {actions ? <div className={styles.plateHeroActions}>{actions}</div> : null}
       </div>
     </section>
   )
@@ -101,10 +106,10 @@ function Tiles({
   )
 }
 
-function FeatureGrid({
+export function FeatureGrid({
   items,
 }: {
-  items: Array<{ icon: ReactNode; title: string; body: string }>
+  items: Array<{ icon: ReactNode; title: string; body: string; action?: ReactNode }>
 }) {
   return (
     <ul className={styles.featureGrid}>
@@ -113,6 +118,7 @@ function FeatureGrid({
           {item.icon}
           <h3>{item.title}</h3>
           <p>{item.body}</p>
+          {item.action}
         </li>
       ))}
     </ul>
@@ -157,7 +163,7 @@ const products: Array<{
   },
 ]
 
-function PlatformTrio({ current }: { current: MarketingRoute }) {
+export function PlatformTrio({ current }: { current: MarketingRoute }) {
   return (
     <section className={styles.section} aria-labelledby="platform-title">
       <h2 className={styles.sectionTitle} id="platform-title">
@@ -183,7 +189,7 @@ function PlatformTrio({ current }: { current: MarketingRoute }) {
   )
 }
 
-function CtaBand() {
+export function CtaBand() {
   return (
     <Plate src="/marketing/plates/cta-band.jpg" tone="dark" sizes="100vw" className={styles.ctaBand}>
       <h2>Let’s redesign one patient-access workflow together.</h2>
@@ -194,7 +200,7 @@ function CtaBand() {
   )
 }
 
-function Visual({ image, vignette }: { image: string; vignette: Vignette }) {
+export function Visual({ image, vignette }: { image: string; vignette: Vignette }) {
   return (
     <Plate src={image} tone="dark" sizes="(max-width: 900px) 100vw, 55vw" className={styles.accordionVisual}>
       <VignettePanel vignette={vignette} />
@@ -202,7 +208,7 @@ function Visual({ image, vignette }: { image: string; vignette: Vignette }) {
   )
 }
 
-const iconProps = { size: 22, strokeWidth: 1.5, "aria-hidden": true } as const
+export const iconProps = { size: 22, strokeWidth: 1.5, "aria-hidden": true } as const
 
 export function AgentsPageContent() {
   return (

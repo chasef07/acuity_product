@@ -11,9 +11,8 @@ const publicRoutes = [
   { path: "/platform/teammates", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-11-29" },
   { path: "/platform/deployment", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-10-28" },
   { path: "/platform/strategy", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-10-28" },
-  { path: "/integrations", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-10-28" },
-  { path: "/integrations/stedi", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-09-13" },
-  { path: "/integrations/advancedmd", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-09-06" },
+  { path: "/integrations", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-12-19" },
+  { path: "/integrations/advancedmd", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-12-19" },
   { path: "/security", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-08-30" },
   {
     path: "/privacy-policy",

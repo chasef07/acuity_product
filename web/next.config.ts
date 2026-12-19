@@ -34,6 +34,11 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        source: "/integrations/stedi",
+        destination: "/integrations",
+        permanent: true,
+      },
+      {
         source: "/method",
         destination: "/platform/strategy",
         permanent: true,

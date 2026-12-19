@@ -185,4 +185,82 @@ export const vignettes = {
       { label: "10:00 · A. Singh", mark: "Active" },
     ],
   },
+  hubBooking: {
+    title: "Appointment",
+    meta: "AdvancedMD",
+    rows: [
+      { label: "Booked by", mark: "Acuity Agent · 7:42 PM" },
+      { label: "Column", mark: "Dr. Patel · Main Street" },
+      { label: "Type", mark: "New patient · 40 min" },
+      { label: "Appointment ID", mark: "4471902" },
+    ],
+  },
+  hubListing: {
+    title: "SynapSYS Marketplace",
+    meta: "Listed",
+    rows: [
+      { label: "Acuity Health", detail: "AI receptionist", mark: "Partner app" },
+      { label: "Inbound calls" },
+      { label: "Outbound calls" },
+      { label: "Insurance eligibility checks" },
+    ],
+  },
+  hubSimulation: {
+    title: "Release check",
+    meta: "LiveKit Simulations",
+    rows: [
+      { label: "Caller interrupts mid-sentence", mark: "Passed" },
+      { label: "Caller goes quiet after a question", mark: "Passed" },
+      { label: "Caller asks for a person", mark: "Transferred" },
+      { label: "Caller gives the wrong date of birth", mark: "Passed" },
+    ],
+  },
+  amdListing: {
+    title: "AdvancedMD Marketplace",
+    meta: "Acuity Health",
+    rows: [
+      { label: "Patient calls answered 24/7", mark: "Listed" },
+      { label: "Scheduling in AdvancedMD", mark: "Listed" },
+      { label: "Two-way texting", mark: "Listed" },
+      { label: "Staff tasks with context", mark: "Listed" },
+    ],
+  },
+  amdColumns: {
+    title: "Scheduler setup",
+    meta: "Read from AdvancedMD",
+    rows: [
+      { label: "Dr. Patel", detail: "Main Street · Mon–Fri", mark: "8:00–5:00 · 20 min" },
+      { label: "Dr. Kim", detail: "Main Street · Mon–Thu", mark: "7:30–4:00 · 15 min" },
+      { label: "Dr. Alvarez", detail: "Lakeside · Tue, Thu", mark: "9:00–3:00 · 20 min" },
+    ],
+  },
+  amdAppointmentTypes: {
+    title: "Appointment types",
+    meta: "Main Street",
+    rows: [
+      { label: "New patient, adult", mark: "NP Comprehensive" },
+      { label: "New patient, pediatric", mark: "NP Pediatric" },
+      { label: "Established patient", mark: "EP Follow-up" },
+      { label: "After surgery", mark: "Post-op check" },
+    ],
+  },
+  amdOpenings: {
+    title: "Dr. Patel · Tuesday",
+    meta: "Live schedule",
+    rows: [
+      { label: "9:00 AM", mark: "Booked" },
+      { label: "9:20 AM", mark: "Open", flag: true },
+      { label: "9:40 AM", mark: "Block hold" },
+      { label: "10:00 AM", mark: "Open", flag: true },
+    ],
+  },
+  amdPatient: {
+    title: "Patient lookup",
+    meta: "AdvancedMD",
+    rows: [
+      { label: "J. Alvarez", detail: "Matched by name and date of birth", mark: "Found" },
+      { label: "Last visit", mark: "March 2026" },
+      { label: "Carrier on file", mark: "Aetna · accepted" },
+    ],
+  },
 } satisfies Record<string, Vignette>
