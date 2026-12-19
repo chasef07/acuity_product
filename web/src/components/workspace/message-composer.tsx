@@ -105,6 +105,8 @@ export function MessageComposer({
   destination,
   disabled,
   disabledReason,
+  openTaskCount = 0,
+  onCloseTasks,
   onSent,
 }: {
   threadID: string
@@ -113,6 +115,8 @@ export function MessageComposer({
   destination: string
   disabled: boolean
   disabledReason: string
+  openTaskCount?: number
+  onCloseTasks?: () => Promise<string | undefined>
   onSent: (message: Message) => void
 }) {
   const [body, setBody] = useState("")
@@ -154,9 +158,8 @@ export function MessageComposer({
     setFile(selected)
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    if (disabled || (!body.trim() && !file)) return
+  async function send(closeTasks: boolean) {
+    if (disabled || pending || (!body.trim() && !file)) return
     setPending(true)
     setError("")
     const signature = JSON.stringify({
@@ -197,8 +200,8 @@ export function MessageComposer({
       attachmentID,
       idempotencyKey: attempt.idempotencyKey,
     })
-    setPending(false)
     if (!outcome.ok) {
+      setPending(false)
       setError(
         outcome.failure.kind === "conflict"
           ? "This destination cannot be messaged from the selected office."
@@ -210,6 +213,16 @@ export function MessageComposer({
     setFile(undefined)
     draftAttempt.current = undefined
     onSent(outcome.data.message)
+    if (closeTasks && onCloseTasks) {
+      const closeError = await onCloseTasks()
+      if (closeError) setError(closeError)
+    }
+    setPending(false)
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    void send(false)
   }
 
   return (
@@ -273,21 +286,43 @@ export function MessageComposer({
                 <PaperclipIcon />
               </InputGroupButton>
 
-              <InputGroupButton
-                type="submit"
-                size="icon-sm"
-                variant="default"
-                aria-label="Send message"
-                className="size-8 rounded-full"
-                disabled={
-                  disabled ||
-                  pending ||
-                  (!body.trim() && !file) ||
-                  (!threadID && !destination.trim())
-                }
-              >
-                {pending ? <Spinner /> : <ArrowUpIcon />}
-              </InputGroupButton>
+              <div className="flex items-center gap-1.5">
+                {openTaskCount > 0 && onCloseTasks && (
+                  <InputGroupButton
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="send-and-close"
+                    className="h-8 rounded-full px-3 text-xs"
+                    disabled={
+                      disabled ||
+                      pending ||
+                      (!body.trim() && !file) ||
+                      (!threadID && !destination.trim())
+                    }
+                    onClick={() => void send(true)}
+                  >
+                    {openTaskCount === 1
+                      ? "Send & close Task"
+                      : `Send & close ${openTaskCount}`}
+                  </InputGroupButton>
+                )}
+                <InputGroupButton
+                  type="submit"
+                  size="icon-sm"
+                  variant="default"
+                  aria-label="Send message"
+                  className="size-8 rounded-full"
+                  disabled={
+                    disabled ||
+                    pending ||
+                    (!body.trim() && !file) ||
+                    (!threadID && !destination.trim())
+                  }
+                >
+                  {pending ? <Spinner /> : <ArrowUpIcon />}
+                </InputGroupButton>
+              </div>
             </InputGroupAddon>
         </InputGroup>
         <input

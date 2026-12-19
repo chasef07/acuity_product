@@ -154,7 +154,8 @@ test("ticking a Task offers its reason, and each button sends the outcome with e
   const tick = (element: HTMLElement) =>
     act(async () => element.querySelector<HTMLElement>('[role="checkbox"]')!.click())
 
-  assert.equal(button(/^Close/), undefined)
+  assert.equal(button(/^Close \d/), undefined)
+  assert.equal(button(/^Close all 2$/).textContent, "Close all 2")
   await tick(row(second))
   assert.equal(row(second).querySelector('[role="checkbox"]')!.getAttribute("aria-checked"), "true")
   assert.equal(row(first).querySelector("select"), null)
@@ -162,9 +163,9 @@ test("ticking a Task offers its reason, and each button sends the outcome with e
   assert.equal(reason.getAttribute("aria-label"), "Reason for closing: Synthetic second request")
   assert.equal(reason.value, "DONE")
   assert.deepEqual([...reason.options].map((option) => option.textContent), ["Done", "Not needed"])
-  assert.match(button(/^Close/).textContent!, /^Close 1 · keep 1 open$/)
+  assert.match(button(/^Close \d/).textContent!, /^Close 1 · keep 1 open$/)
 
-  await act(async () => button(/^Close/).click())
+  await act(async () => button(/^Close \d/).click())
   assert.deepEqual(sent.at(-1), {
     outcome: "RESOLVED",
     closures: [{ taskId: second.id, reason: "DONE", expectedVersion: 1 }],
@@ -175,12 +176,13 @@ test("ticking a Task offers its reason, and each button sends the outcome with e
     reason.dispatchEvent(new window.Event("change", { bubbles: true }))
   })
   await tick(row(first))
-  assert.match(button(/^Close/).textContent!, /^Close 2$/)
+  assert.match(button(/^Close \d/).textContent!, /^Close 2$/)
+  assert.equal(button(/^Close all/), undefined)
   const followUp = [...page.host.querySelectorAll("label")].find((label) =>
     /Create a follow-up Task/.test(label.textContent ?? ""),
   )!
   await tick(followUp)
-  await act(async () => button(/^Close/).click())
+  await act(async () => button(/^Close \d/).click())
   assert.deepEqual(sent.at(-1), {
     outcome: "FOLLOW_UP_REQUIRED",
     closures: [
@@ -194,7 +196,16 @@ test("ticking a Task offers its reason, and each button sends the outcome with e
 
   await tick(row(second))
   assert.equal(row(second).querySelector("select"), null)
-  assert.match(button(/^Close/).textContent!, /^Close 1 · keep 1 open$/)
+  assert.match(button(/^Close \d/).textContent!, /^Close 1 · keep 1 open$/)
+
+  await act(async () => button(/^Close all 2$/).click())
+  assert.deepEqual(sent.at(-1), {
+    outcome: "FOLLOW_UP_REQUIRED",
+    closures: [
+      { taskId: first.id, reason: "DONE", expectedVersion: 1 },
+      { taskId: second.id, reason: "DONE", expectedVersion: 1 },
+    ],
+  })
 })
 
 test("a Task that left the open list while ticked is neither counted nor sent", async (t) => {
@@ -375,6 +386,50 @@ test("an incoming call is shown inside a wrap-up that outlived its call", () => 
     view({ settled: { automatic: true }, incomingCall: <p>Synthetic incoming call</p> }),
   )
   assert.match(markup, /Synthetic incoming call/)
+})
+
+test("a connected call of 15 seconds or more pre-ticks its own Task and keeps it unticked if Staff uncheck it", async (t) => {
+  const page = await harness(t)
+  const [first, second] = fiveTasks
+  const sent: WrapUpRequest[] = []
+  await page.render(
+    view({
+      call: endedCall({ entryPoint: "TASK", taskId: second.id }),
+      durationSeconds: 45,
+      summary: ready([first, second]),
+      onSave: (request) => sent.push(request),
+    }),
+  )
+  const ownRow = page.host.querySelector<HTMLElement>(`[data-wrap-up-task-id="${second.id}"]`)!
+  const otherRow = page.host.querySelector<HTMLElement>(`[data-wrap-up-task-id="${first.id}"]`)!
+  assert.equal(ownRow.querySelector('[role="checkbox"]')!.getAttribute("aria-checked"), "true")
+  assert.equal(otherRow.querySelector('[role="checkbox"]')!.getAttribute("aria-checked"), "false")
+  const primary = [...page.host.querySelectorAll("button")].find((item) => /^Close 1 · keep 1 open$/.test(item.textContent ?? ""))!
+  assert.ok(primary)
+  await act(async () => ownRow.querySelector<HTMLElement>('[role="checkbox"]')!.click())
+  assert.equal(ownRow.querySelector('[role="checkbox"]')!.getAttribute("aria-checked"), "false")
+  await page.render(
+    view({
+      call: endedCall({ entryPoint: "TASK", taskId: second.id }),
+      durationSeconds: 45,
+      summary: ready([first, second]),
+      onSave: (request) => sent.push(request),
+    }),
+  )
+  assert.equal(ownRow.querySelector('[role="checkbox"]')!.getAttribute("aria-checked"), "false")
+})
+
+test("a short or unanswered call leaves the call's own Task unticked", () => {
+  const [first, second] = fiveTasks
+  const shortMarkup = renderToStaticMarkup(
+    view({
+      call: endedCall({ entryPoint: "TASK", taskId: second.id }),
+      durationSeconds: 8,
+      summary: ready([first, second]),
+    }),
+  )
+  assert.equal(shortMarkup.includes('aria-checked="true"'), false)
+  assert.match(shortMarkup, />Keep all open<\/button>/)
 })
 
 async function harness(t: TestContext) {

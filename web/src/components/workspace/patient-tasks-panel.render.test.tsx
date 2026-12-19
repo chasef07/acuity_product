@@ -550,6 +550,34 @@ test("the header reopens the patient panel, naming the open Tasks when there are
   assert.equal(activated, 1)
 })
 
+test("closing one Task prompts to close remaining sibling Tasks for the same patient", async (t) => {
+  const page = await harness(t)
+  const [first, second] = fiveTasks
+  const closedAll: Array<{ ids: string[]; reason: StaffTaskCloseReason }> = []
+  const render = (tasks: Task[]) =>
+    page.render(
+      view({
+        summary: ready(tasks),
+        onCloseAll: (remaining, reason) =>
+          closedAll.push({ ids: remaining.map((task) => task.id), reason }),
+      }),
+    )
+  await render([first, second])
+  assert.equal(page.host.querySelector('[data-testid="sibling-tasks-prompt"]'), null)
+  const markDone = page.host.querySelector<HTMLButtonElement>('button[aria-label="Mark done: Synthetic first request"]')!
+  await act(async () => markDone.click())
+  await render([second])
+  const prompt = page.host.querySelector<HTMLElement>('[data-testid="sibling-tasks-prompt"]')!
+  assert.ok(prompt)
+  assert.match(prompt.textContent ?? "", /1 other open Task for this patient\./)
+  const closeItToo = [...prompt.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === "Close it too",
+  )!
+  await act(async () => closeItToo.click())
+  assert.deepEqual(closedAll, [{ ids: [second.id], reason: "DONE" }])
+  assert.equal(page.host.querySelector('[data-testid="sibling-tasks-prompt"]'), null)
+})
+
 function LiveDetail({ revision, children }: { revision: number; children: ReactNode }) {
   useLiveRefresh({ workspaceVersion: 0, detailRevision: revision })
   return children
