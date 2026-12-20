@@ -59,12 +59,14 @@ export function PageHero({
   title,
   lead,
   actions,
+  long,
 }: {
   plate: string
   eyebrow: string
   title: string
   lead: string
   actions?: ReactNode
+  long?: boolean
 }) {
   return (
     <section className={styles.plateHero}>
@@ -73,7 +75,7 @@ export function PageHero({
         <AcuityMark className={styles.plateHeroMark} />
         {eyebrow}
       </p>
-      <div className={styles.plateHeroCopy}>
+      <div className={styles.plateHeroCopy} data-long={long || undefined}>
         <h1>{title}</h1>
         <p>{lead}</p>
         {actions ? <div className={styles.plateHeroActions}>{actions}</div> : null}

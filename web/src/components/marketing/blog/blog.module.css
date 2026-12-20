@@ -663,46 +663,8 @@
   padding: clamp(12px, 3vw, 28px);
 }
 
-.cta {
-  width: min(100% - 48px, 1120px);
-  margin: 72px auto 0;
-  padding: clamp(36px, 5vw, 64px);
-  border-radius: 24px;
-  background: #080808;
-  color: var(--marketing-paper);
-}
-
-.cta h2 {
-  max-width: 640px;
-  margin: 0;
-  font-family: var(--blog-display);
-  font-size: clamp(2rem, 3.6vw, 2.8rem);
-  font-weight: 300;
-  letter-spacing: -0.045em;
-  line-height: 1.08;
-}
-
-.cta p {
-  max-width: 560px;
-  margin: 16px 0 0;
-  color: #b7bbb3;
-  line-height: 1.6;
-}
-
-.ctaButton {
-  margin-top: 28px;
-  min-height: 46px;
-  padding: 0 20px;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  border-radius: 999px;
-  background: var(--marketing-paper);
-  color: var(--marketing-ink);
-}
-
 .index {
-  padding: clamp(40px, 5vw, 72px) var(--edge) 0;
+  padding: clamp(56px, 7vw, 104px) var(--edge) 0;
 }
 
 .featured {
@@ -745,46 +707,59 @@
   text-underline-offset: 4px;
 }
 
-.index header {
-  margin-top: clamp(72px, 9vw, 128px);
+.indexHeader {
+  margin-bottom: clamp(40px, 5vw, 64px);
 }
 
-.index h1 {
+.indexHeader h1 {
   margin: 0;
   font-family: var(--blog-display);
-  font-size: clamp(1.75rem, 2.4vw, 2rem);
+  font-size: clamp(2.75rem, 6vw, 5rem);
   font-weight: 300;
-  letter-spacing: -0.04em;
-  line-height: 1.1;
+  letter-spacing: -0.05em;
+  line-height: 1;
 }
 
-.index header p {
-  margin: 10px 0 0;
+.indexHeader p {
+  margin: 20px 0 0;
   color: var(--marketing-ink-soft);
   font-size: 17px;
-  line-height: 1.5;
+  letter-spacing: -0.02em;
+  line-height: 1.55;
+}
+
+.indexTitle {
+  margin: clamp(88px, 10vw, 144px) 0 0;
+  font-family: var(--blog-display);
+  font-size: clamp(2.25rem, 3.6vw, 3.25rem);
+  font-weight: 300;
+  letter-spacing: -0.045em;
+  line-height: 1.06;
 }
 
 .filters {
-  margin-top: 28px;
+  margin-top: 24px;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px 28px;
 }
 
 .filter {
   min-height: 36px;
-  padding: 0 14px;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
-  background: #eeeeeb;
+  background: transparent;
   color: var(--marketing-ink-soft);
   cursor: pointer;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  text-decoration: underline transparent;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 6px;
   transition:
-    background-color 160ms ease,
-    color 160ms ease;
+    color 160ms ease,
+    text-decoration-color 160ms ease;
 }
 
 .filter:hover {
@@ -792,8 +767,8 @@
 }
 
 .filter[aria-pressed="true"] {
-  background: var(--marketing-ink);
-  color: var(--marketing-paper);
+  color: var(--marketing-ink);
+  text-decoration-color: currentColor;
 }
 
 .cardGrid {
@@ -821,12 +796,6 @@
   aspect-ratio: 16 / 10;
   display: block;
   border-radius: 10px;
-}
-
-.cover > :first-child {
-  bottom: 30%;
-  opacity: 0.6;
-  mask-image: linear-gradient(to bottom, black 65%, transparent);
 }
 
 .coverCategory,

@@ -12,9 +12,8 @@ export type BlogCategory = (typeof blogCategories)[number]
 
 export type BlogCoverStyle = {
   label: string
-  tone: "mist" | "sand" | "stone" | "dusk" | "ember"
-  shape: "a" | "b" | "c"
-  art: "wave" | "calendar" | "network" | "rings" | "bars" | "slots"
+  image: string
+  tone: "dark" | "light"
 }
 
 export type BlogPost = {
@@ -48,7 +47,7 @@ export const blogPosts: BlogPost[] = [
     readingTime: "5 min read",
     category: "Customer stories",
     author: chase,
-    cover: { label: "Abita Eye Group", tone: "ember", shape: "a", art: "bars" },
+    cover: { label: "Abita Eye Group", image: "/marketing/covers/abita-eye-group.jpg", tone: "dark" },
     load: () => import("@/content/blog/abita-eye-group.mdx"),
   },
   {
@@ -61,7 +60,7 @@ export const blogPosts: BlogPost[] = [
     readingTime: "10 min read",
     category: "Product",
     author: chase,
-    cover: { label: "SEP15-0900", tone: "sand", shape: "b", art: "slots" },
+    cover: { label: "SEP15-0900", image: "/marketing/covers/name-the-slot.jpg", tone: "light" },
     load: () => import("@/content/blog/name-the-slot.mdx"),
   },
   {
@@ -75,7 +74,7 @@ export const blogPosts: BlogPost[] = [
     category: "Perspectives",
     author: chase,
     hero: "dead-air",
-    cover: { label: "Dead air", tone: "dusk", shape: "c", art: "bars" },
+    cover: { label: "Dead air", image: "/marketing/covers/the-dead-air-problem.jpg", tone: "dark" },
     load: () => import("@/content/blog/the-dead-air-problem.mdx"),
   },
 ]

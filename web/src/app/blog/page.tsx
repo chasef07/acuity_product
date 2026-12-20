@@ -4,6 +4,7 @@ import { BlogCover } from "@/components/marketing/blog/blog-cover"
 import { BlogIndex, type BlogEntry } from "@/components/marketing/blog/blog-index"
 import styles from "@/components/marketing/blog/blog.module.css"
 import { MarketingFrame } from "@/components/marketing/enterprise-site"
+import { CtaBand } from "@/components/marketing/platform-pages"
 import { liveKitCaseStudyUrl } from "@/components/marketing/stories"
 import { blogCategories, blogPosts, formatBlogDate } from "@/lib/blog"
 import { createPublicPageMetadata } from "@/lib/site"
@@ -21,7 +22,7 @@ const liveKitStory = {
   title: "How Acuity Health transforms patient access with LiveKit voice agents",
   date: "2026-10-21",
   category: "Customer stories",
-  cover: { label: "LiveKit", tone: "stone", shape: "a", art: "wave" },
+  cover: { label: "LiveKit", image: "/marketing/covers/livekit.jpg", tone: "dark" },
 } as const
 
 export default function BlogIndexPage() {
@@ -45,8 +46,19 @@ export default function BlogIndexPage() {
     <MarketingFrame current="/blog">
       <div className={styles.page}>
         <section className={styles.index}>
+          <header className={styles.indexHeader}>
+            <h1>Blog</h1>
+            <p>Stories, announcements, and product updates.</p>
+          </header>
+
           <Link className={styles.featured} href={`/blog/${featured.slug}`}>
-            <BlogCover cover={featured.cover} category={featured.category} className={styles.featuredCover} />
+            <BlogCover
+              cover={featured.cover}
+              category={featured.category}
+              className={styles.featuredCover}
+              sizes="(max-width: 960px) 100vw, 55vw"
+              eager
+            />
             <span className={styles.featuredText}>
               <span className={styles.cardMeta}>{formatBlogDate(featured.date)}</span>
               <span className={styles.featuredTitle}>{featured.title}</span>
@@ -55,13 +67,11 @@ export default function BlogIndexPage() {
             </span>
           </Link>
 
-          <header>
-            <h1>All posts</h1>
-            <p>Stories, announcements, and product updates.</p>
-          </header>
+          <h2 className={styles.indexTitle}>All posts</h2>
           <BlogIndex entries={entries} categories={blogCategories} />
         </section>
       </div>
+      <CtaBand />
     </MarketingFrame>
   )
 }

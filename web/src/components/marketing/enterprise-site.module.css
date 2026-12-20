@@ -508,7 +508,6 @@
   letter-spacing: -0.035em;
 }
 
-.foundersSection h2,
 .inquirySection h1 {
   margin: 0;
   font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
@@ -623,27 +622,6 @@
   color: white;
 }
 
-.foundingStory {
-  padding: clamp(80px, 9vw, 128px) var(--edge);
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
-  align-items: start;
-  gap: clamp(64px, 8vw, 120px);
-  background: var(--marketing-paper);
-}
-
-.foundingStory h2,
-.principlesSection h2,
-.speakingSection h2 {
-  max-width: 400px;
-  margin: 0;
-  font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
-  font-size: clamp(2.25rem, 3.3vw, 3rem);
-  font-weight: 300;
-  letter-spacing: -0.04em;
-  line-height: 1.05;
-}
-
 .storyBody {
   max-width: 620px;
   padding-top: 2px;
@@ -661,75 +639,8 @@
   margin-top: 28px;
 }
 
-.missionVision {
-  min-height: calc(100svh - 76px);
-  padding: clamp(64px, 7vw, 96px) var(--edge);
-  display: grid;
-  align-content: center;
-  background: #080808;
-  color: var(--marketing-paper);
-}
-
-.missionStatement,
-.visionStatement {
-  min-width: 0;
-}
-
-.missionStatement {
-  padding-bottom: 40px;
-}
-
-.missionVision .eyebrow {
-  margin-bottom: 24px;
-  color: #b7bbb3;
-}
-
-.missionStatement h1 {
-  max-width: 1120px;
-  margin: 0;
-  font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
-  font-size: clamp(2.6rem, 4.8vw, 4.25rem);
-  font-weight: 300;
-  letter-spacing: -0.045em;
-  line-height: 1.08;
-  text-wrap: balance;
-}
-
-.visionStatement {
-  padding-top: 32px;
-  border-top: 1px solid rgb(244 242 237 / 0.2);
-}
-
-.visionStatement .eyebrow,
-.visionStatement > p:last-child {
-  max-width: 880px;
-  margin-left: auto;
-}
-
-.visionStatement > p:last-child {
-  margin-top: 0;
-  margin-bottom: 0;
-  color: #d0d3cc;
-  font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
-  font-size: clamp(1.65rem, 2.4vw, 2.125rem);
-  font-weight: 300;
-  letter-spacing: -0.035em;
-  line-height: 1.2;
-  text-wrap: balance;
-}
-
-.foundersSection {
-  padding: 0 var(--edge) clamp(80px, 9vw, 128px);
-}
-
-.foundersSection > header {
-  max-width: 960px;
-  padding-top: 48px;
-  margin-bottom: 48px;
-  border-top: 1px solid var(--marketing-line);
-}
-
 .founderGrid {
+  margin-top: clamp(40px, 5vw, 64px);
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: clamp(24px, 4vw, 54px);
@@ -762,16 +673,16 @@
   min-width: 0;
 }
 
-.clinicalProfile h2 {
+.clinicalProfile h3 {
   margin: 0;
   font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
-  font-size: clamp(2.7rem, 4.2vw, 4rem);
-  font-weight: 400;
-  letter-spacing: -0.045em;
-  line-height: 1.05;
+  font-size: clamp(2rem, 3vw, 3rem);
+  font-weight: 300;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
 }
 
-.clinicalProfile h2 span {
+.clinicalProfile h3 span {
   white-space: nowrap;
 }
 
@@ -888,7 +799,7 @@
   padding: 18px 2px 16px;
 }
 
-.founderIdentity h2 {
+.founderIdentity h3 {
   margin: 0;
   font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
   font-size: clamp(2rem, 3vw, 3rem);
@@ -929,24 +840,11 @@
   text-underline-offset: 4px;
 }
 
-.principlesSection,
-.speakingSection {
-  padding: clamp(80px, 9vw, 128px) var(--edge);
-  display: grid;
-  grid-template-columns: minmax(0, 0.65fr) minmax(0, 1.35fr);
-  align-items: start;
-  gap: clamp(48px, 7vw, 96px);
-}
-
-.principlesSection {
-  background: #eeeeeb;
-}
-
-.principlesSection > div {
+.principles {
   display: grid;
 }
 
-.principlesSection article {
+.principles article {
   padding: 28px 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -954,7 +852,7 @@
   border-top: 1px solid var(--marketing-line);
 }
 
-.principlesSection h3 {
+.principles h3 {
   margin: 0;
   font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
   font-size: 28px;
@@ -963,7 +861,7 @@
   line-height: 1.15;
 }
 
-.principlesSection small {
+.principles small {
   margin-top: 12px;
   display: block;
   color: var(--marketing-accent);
@@ -972,7 +870,7 @@
   line-height: 1.5;
 }
 
-.principlesSection article p {
+.principles article p {
   margin: 0;
   color: var(--marketing-ink-soft);
   font-size: 16px;
@@ -1017,8 +915,7 @@
 }
 
 .talkPhoto {
-  grid-column: 1 / -1;
-  margin: 0;
+  margin: clamp(48px, 6vw, 80px) 0 0;
 }
 
 .talkPhoto img {
@@ -1313,9 +1210,6 @@
     padding-top: 0;
   }
 
-  .foundingStory,
-  .principlesSection,
-  .speakingSection,
   .inquiryIntro {
     grid-template-columns: 1fr;
   }
@@ -1330,33 +1224,8 @@
     gap: 40px 28px;
   }
 
-  .missionVision {
-    min-height: auto;
-  }
-
-  .missionStatement {
-    padding-bottom: 32px;
-  }
-
-  .visionStatement {
-    width: 100%;
-    padding: 32px 0 0;
-    border-top: 1px solid rgb(218 222 211 / 0.42);
-    border-left: 0;
-  }
-
-  .visionStatement .eyebrow,
-  .visionStatement > p:last-child {
-    margin-left: 0;
-  }
-
-  .founderGrid,
-  .principlesSection > div {
+  .founderGrid {
     grid-template-columns: 1fr;
-  }
-
-  .foundersSection {
-    min-height: auto;
   }
 
   .founderPanel {
@@ -1387,11 +1256,6 @@
     line-height: 1.4;
   }
 
-  .foundingStory,
-  .foundersSection,
-  .principlesSection,
-  .speakingSection,
-  .missionVision,
   .collaborationSection,
   .inquirySection {
     padding-right: 24px;
@@ -1418,15 +1282,7 @@
     gap: 6px;
   }
 
-  .foundingStory {
-    gap: 32px;
-  }
-
-  .visionStatement > p:last-child {
-    font-size: 26px;
-  }
-
-  .principlesSection article {
+  .principles article {
     grid-template-columns: 1fr;
     gap: 20px;
   }
@@ -1436,7 +1292,7 @@
     padding: 0;
   }
 
-  .principlesSection h3 {
+  .principles h3 {
     white-space: normal;
   }
 
