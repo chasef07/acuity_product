@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.12.0](https://github.com/chasef07/acuity_product/compare/v3.11.6...v3.12.0) (2026-12-20)
+
+
+### Features
+
+* **marketing:** bring Who We Are, the blog, and Security onto the platform design ([#696](https://github.com/chasef07/acuity_product/issues/696)) ([4e4345d](https://github.com/chasef07/acuity_product/commit/4e4345d8db65db9c00375badf85de3b06e163f51))
+* **marketing:** rebuild the integrations pages and remove Stedi ([#694](https://github.com/chasef07/acuity_product/issues/694)) ([c9467ab](https://github.com/chasef07/acuity_product/commit/c9467ab5cf7bc36ad92f396e8e2f158d10f17aa8))
+* **web:** make closing Tasks the path of least resistance ([#693](https://github.com/chasef07/acuity_product/issues/693)) ([320c933](https://github.com/chasef07/acuity_product/commit/320c9337363722dbbd57dd142825269f7663602e))
+
 ## [3.11.6](https://github.com/chasef07/acuity_product/compare/v3.11.5...v3.11.6) (2026-12-18)
 
 
