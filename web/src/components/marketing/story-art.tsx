@@ -191,14 +191,14 @@ function Art({ kind }: { kind: StoryArtKind }) {
   )
 }
 
-export function StoryArt({ kind, bare = false }: { kind: StoryArtKind; bare?: boolean }) {
+export function StoryArt({ kind }: { kind: StoryArtKind }) {
   return (
     <svg
       viewBox="0 0 600 600"
       preserveAspectRatio="xMidYMid slice"
       aria-hidden="true"
       focusable="false"
-      style={bare ? undefined : palettes[kind]}
+      style={palettes[kind]}
     >
       <Art kind={kind} />
     </svg>

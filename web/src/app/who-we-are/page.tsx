@@ -1,4 +1,4 @@
-import { WhoWeArePageContent } from "@/components/marketing/enterprise-site"
+import { WhoWeArePageContent } from "@/components/marketing/company-pages"
 import { createPublicPageMetadata } from "@/lib/site"
 
 export const metadata = createPublicPageMetadata({

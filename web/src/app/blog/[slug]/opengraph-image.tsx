@@ -8,11 +8,8 @@ export const contentType = "image/png"
 export const alt = "Acuity Health blog"
 
 const tones = {
-  mist: { base: "#e6e5e0", glow: "#ffffff", text: "#080808", soft: "#61655f" },
-  sand: { base: "#d8d2c7", glow: "#f6f3ec", text: "#080808", soft: "#61655f" },
-  stone: { base: "#737770", glow: "#c4c7bf", text: "#f4f2ed", soft: "#d0d3cc" },
-  dusk: { base: "#1a1b19", glow: "#646961", text: "#f4f2ed", soft: "#b7bbb3" },
-  ember: { base: "#2a2521", glow: "#8a7a69", text: "#f4f2ed", soft: "#d0c7bb" },
+  light: { base: "#e6e5e0", glow: "#ffffff", text: "#080808", soft: "#61655f" },
+  dark: { base: "#1a1b19", glow: "#646961", text: "#f4f2ed", soft: "#b7bbb3" },
 } as const
 
 export function generateStaticParams() {

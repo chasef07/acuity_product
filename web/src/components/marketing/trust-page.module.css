@@ -8,26 +8,25 @@
   margin: 0 0 16px;
   color: var(--marketing-ink-soft);
   font-family: var(--font-acuity-sans), ui-sans-serif, system-ui, sans-serif;
-  font-size: 9px;
-  font-weight: 650;
-  letter-spacing: 0.14em;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
   line-height: 1.5;
-  text-transform: uppercase;
 }
 
 .documentHeader h1,
 .document h2 {
   margin: 0;
   font-family: var(--font-acuity-display), ui-sans-serif, system-ui, sans-serif;
-  font-weight: 400;
-  letter-spacing: -0.05em;
-  line-height: 1;
+  font-weight: 300;
+  letter-spacing: -0.045em;
+  line-height: 1.05;
   text-wrap: balance;
 }
 
 .documentHeader h1 {
   max-width: 920px;
-  font-size: clamp(3.2rem, 5vw, 5rem);
+  font-size: clamp(3rem, 5vw, 4.5rem);
 }
 
 .introduction {
@@ -48,10 +47,9 @@
   border-top: 1px solid var(--marketing-line);
   color: var(--marketing-ink-soft);
   font-family: var(--font-acuity-sans), ui-sans-serif, system-ui, sans-serif;
-  font-size: 9px;
-  letter-spacing: 0.06em;
+  font-size: 14px;
+  letter-spacing: -0.01em;
   line-height: 1.5;
-  text-transform: uppercase;
 }
 
 .document {
@@ -62,9 +60,9 @@
 
 .notice {
   margin: 0 0 48px;
-  padding: 22px 24px;
-  border-left: 3px solid var(--marketing-ink);
-  background: var(--marketing-line);
+  padding: 24px 28px;
+  border-radius: 10px;
+  background: #eeeeeb;
 }
 
 .notice p {
@@ -84,15 +82,15 @@
 }
 
 .document h2 {
-  margin-bottom: 22px;
-  font-size: clamp(2rem, 3.4vw, 2.9rem);
+  margin-bottom: 20px;
+  font-size: clamp(1.75rem, 2.6vw, 2.25rem);
 }
 
 .document .notice h2 {
   margin-bottom: 0;
   font-family: var(--font-acuity-sans), ui-sans-serif, system-ui, sans-serif;
   font-size: 1rem;
-  font-weight: 650;
+  font-weight: 500;
   letter-spacing: -0.02em;
   line-height: 1.35;
 }
@@ -125,7 +123,7 @@
 
 .document a {
   color: var(--marketing-ink);
-  font-weight: 620;
+  font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -145,11 +143,11 @@
 .relatedDocuments h2 {
   margin-bottom: 24px;
   font-family: var(--font-acuity-sans), ui-sans-serif, system-ui, sans-serif;
-  font-size: 0.75rem;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  line-height: 1.4;
-  text-transform: uppercase;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.5;
+  color: var(--marketing-ink-soft);
 }
 
 .relatedDocuments ul {
@@ -187,7 +185,7 @@
   }
 
   .documentHeader h1 {
-    font-size: clamp(3rem, 14vw, 4.25rem);
+    font-size: clamp(2.5rem, 11vw, 3.5rem);
   }
 
   .documentMeta {
@@ -209,7 +207,7 @@
   }
 
   .document h2 {
-    font-size: 2.2rem;
+    font-size: 1.75rem;
   }
 
   .relatedDocuments ul {

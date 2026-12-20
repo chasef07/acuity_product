@@ -1,12 +1,13 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowLeft, ArrowRight } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 
 import { BlogCover } from "@/components/marketing/blog/blog-cover"
 import styles from "@/components/marketing/blog/blog.module.css"
 import { DeadAirWaveform } from "@/components/marketing/blog/dead-air-waveform"
 import { MarketingFrame } from "@/components/marketing/enterprise-site"
+import { CtaBand } from "@/components/marketing/platform-pages"
 import { blogPosts, formatBlogDate, getBlogPost } from "@/lib/blog"
 import { siteConfig } from "@/lib/site"
 
@@ -99,25 +100,20 @@ export default async function BlogPostPage({ params }: PageProps) {
             </div>
           </div>
         ) : (
-          <BlogCover cover={post.cover} category={post.category} className={styles.heroVisual} />
+          <BlogCover
+            cover={post.cover}
+            category={post.category}
+            className={styles.heroVisual}
+            sizes="(max-width: 1088px) 100vw, 1040px"
+            eager
+          />
         )}
 
         <article className={styles.article}>
           <Content />
         </article>
-
-        <section className={styles.cta}>
-          <h2>Applied AI for medical enterprises, judged on every call.</h2>
-          <p>
-            Acuity is the infrastructure platform and partner for medical practices to deploy, measure,
-            and continuously improve AI agents they own, starting with the phone.
-          </p>
-          <Link className={styles.ctaButton} href="/work-with-us">
-            Build with us
-            <ArrowRight size={16} aria-hidden="true" />
-          </Link>
-        </section>
       </div>
+      <CtaBand />
     </MarketingFrame>
   )
 }
