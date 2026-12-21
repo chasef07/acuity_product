@@ -390,8 +390,8 @@ const hiddenRefreshMilliseconds = 8_000
 const hintedIdleRefreshMilliseconds = 10_000
 const callingHintSpacingMilliseconds = 500
 const fastRefreshMilliseconds = 250
-const heartbeatMinimumMilliseconds = 3_500
-const heartbeatMaximumMilliseconds = 4_000
+const heartbeatMinimumMilliseconds = 5_500
+const heartbeatMaximumMilliseconds = 6_000
 const mediaEffectTimeoutMessage =
   "Call audio did not respond. Reconnect calling and try again."
 
