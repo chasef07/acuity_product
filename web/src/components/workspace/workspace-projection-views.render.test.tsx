@@ -1240,6 +1240,7 @@ async function playbackRefreshHarness(t: TestContext) {
     now: Date.parse("2026-08-30T12:00:00Z"),
     expiresAt: 0,
     hold: undefined as Promise<void> | undefined,
+    mediaError: null as { code: number } | null,
   }
   t.mock.method(Date, "now", () => harness.now)
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
@@ -1254,6 +1255,10 @@ async function playbackRefreshHarness(t: TestContext) {
       : Response.json({ code: "UNAVAILABLE" }, { status: harness.mintStatus })
   })
   dom.window.HTMLMediaElement.prototype.play = async () => { harness.plays += 1 }
+  Object.defineProperty(dom.window.HTMLMediaElement.prototype, "error", {
+    configurable: true,
+    get: () => harness.mediaError,
+  })
   Object.defineProperty(dom.window.HTMLMediaElement.prototype, "currentTime", {
     configurable: true,
     get: () => harness.position,
@@ -1347,8 +1352,7 @@ test("the seek that restores the position on a refreshed source does not refresh
 
 test("a burst of seeking and waiting events mints one refreshed token", async (t) => {
   const { harness, audio, fire, failed, settle } = await playingNearExpiry(t)
-  let release = () => {}
-  harness.hold = new Promise((resolve) => { release = resolve })
+  const release = holdMint(harness)
   await fire("seeking")
   await settle()
   assert.equal(harness.mints, 2, "the first event inside the margin mints before any error")
@@ -1376,6 +1380,107 @@ test("a proactively refreshed playback that then fails shows the error and mints
   await fire("error")
   await settle()
   assert.equal(harness.mints, 2)
+})
+
+function holdMint(harness: { hold: Promise<void> | undefined }) {
+  let release = () => {}
+  harness.hold = new Promise((resolve) => { release = resolve })
+  return () => release()
+}
+
+test("a pause while a proactive refresh is in flight keeps the refreshed source paused", async (t) => {
+  const { harness, audio, fire, failed, settle } = await playingNearExpiry(t)
+  const plays = harness.plays
+  const release = holdMint(harness)
+  await fire("seeking")
+  await settle()
+  assert.equal(harness.mints, 2)
+  await fire("pause")
+  release()
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await fire("loadedmetadata")
+  assert.deepEqual(harness.seeks, [600])
+  assert.equal(harness.plays, plays)
+  assert.equal(failed(), false)
+})
+
+test("a pause while an error-driven refresh is in flight keeps the refreshed source paused", async (t) => {
+  const { harness, audio, fire, failed, start, settle } = await playbackRefreshHarness(t)
+  await start()
+  await fire("loadedmetadata")
+  await fire("play")
+  harness.position = 412
+  const plays = harness.plays
+  const release = holdMint(harness)
+  await fire("error")
+  await settle()
+  await fire("pause")
+  release()
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await fire("loadedmetadata")
+  assert.deepEqual(harness.seeks, [412])
+  assert.equal(harness.plays, plays)
+  assert.equal(failed(), false)
+})
+
+test("the pause a browser raises with a media error still resumes the refreshed source", async (t) => {
+  const { harness, audio, fire, start, settle } = await playbackRefreshHarness(t)
+  await start()
+  await fire("loadedmetadata")
+  await fire("play")
+  harness.position = 412
+  const plays = harness.plays
+  const release = holdMint(harness)
+  harness.mediaError = { code: 2 }
+  await fire("error")
+  await fire("pause")
+  await settle()
+  harness.mediaError = null
+  release()
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await fire("loadedmetadata")
+  assert.equal(harness.plays, plays + 1)
+})
+
+test("a pause raised by replacing the source still resumes the refreshed source", async (t) => {
+  const { harness, audio, fire } = await playingNearExpiry(t)
+  const plays = harness.plays
+  await fire("seeking")
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await fire("pause")
+  await fire("loadedmetadata")
+  assert.equal(harness.plays, plays + 1)
+})
+
+test("a play while a proactive refresh of a paused source is in flight resumes the refreshed source", async (t) => {
+  const { harness, audio, fire, settle } = await playingNearExpiry(t)
+  await fire("pause")
+  const plays = harness.plays
+  const release = holdMint(harness)
+  await fire("seeking")
+  await settle()
+  await fire("play")
+  release()
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await fire("loadedmetadata")
+  assert.equal(harness.plays, plays + 1)
+})
+
+test("a play while an error-driven refresh of a paused source is in flight resumes the refreshed source", async (t) => {
+  const { harness, audio, fire, start, settle } = await playbackRefreshHarness(t)
+  await start()
+  await fire("loadedmetadata")
+  await fire("play")
+  await fire("pause")
+  const plays = harness.plays
+  const release = holdMint(harness)
+  await fire("error")
+  await settle()
+  await fire("play")
+  release()
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await fire("loadedmetadata")
+  assert.equal(harness.plays, plays + 1)
 })
 
 test("a paused playback seeked inside the expiry margin is refreshed without resuming", async (t) => {

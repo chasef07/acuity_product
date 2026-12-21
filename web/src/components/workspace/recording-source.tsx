@@ -158,7 +158,7 @@ function RecordingSource({
   const started = useRef(false)
   const playing = useRef(false)
   const refreshed = useRef(false)
-  const resume = useRef<{ time: number; playing: boolean } | undefined>(undefined)
+  const resume = useRef<{ time: number; playing: boolean; source: string } | undefined>(undefined)
   const expiresAt = useRef(0)
   const minting = useRef(false)
   const presentation = recordingPresentation[kind]
@@ -218,7 +218,7 @@ function RecordingSource({
   function beginRefresh(audio: HTMLAudioElement) {
     refreshed.current = true
     started.current = false
-    resume.current = { time: audio.currentTime, playing: playing.current }
+    resume.current = { time: audio.currentTime, playing: playing.current, source: audio.src }
     void refreshPlayback()
   }
 
@@ -238,6 +238,18 @@ function RecordingSource({
     if (!audio || !started.current || refreshed.current) return
     if (Date.now() < expiresAt.current - playbackRefreshMarginMs) return
     beginRefresh(audio)
+  }
+
+  function audioPlayed() {
+    playing.current = true
+    if (resume.current) resume.current.playing = true
+  }
+
+  function audioPaused() {
+    playing.current = false
+    const audio = audioRef.current
+    const pending = resume.current
+    if (audio && pending && audio.src === pending.source && !audio.error) pending.playing = false
   }
 
   function audioOpened() {
@@ -286,8 +298,8 @@ function RecordingSource({
           preload="metadata"
           src={audioURL}
           onLoadedMetadata={audioOpened}
-          onPlay={() => { playing.current = true }}
-          onPause={() => { playing.current = false }}
+          onPlay={audioPlayed}
+          onPause={audioPaused}
           onWaiting={audioNeedsData}
           onSeeking={audioNeedsData}
           onEnded={() => {
