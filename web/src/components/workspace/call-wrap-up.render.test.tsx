@@ -367,7 +367,29 @@ test("a save that left Tasks open keeps them listed and says why", async (t) => 
     "The follow-up Task was not created. A follow-up can no longer be created from this call.",
   )
 
+  const hasBulkClose = () => Boolean(page.host.querySelector('[data-testid="call-wrap-up-close-all"]'))
+  assert.equal(hasBulkClose(), false)
+  const retry = [...page.host.querySelectorAll("button")].find((item) => /^Close 1/.test(item.textContent ?? ""))!
+  await act(async () => retry.click())
+  assert.deepEqual(sent.splice(0), [
+    { outcome: "RESOLVED", closures: [{ taskId: third.id, reason: "DONE", expectedVersion: 1 }] },
+  ])
+  await page.render(
+    view({
+      ...props,
+      summary: ready([{ ...second, version: 2 }, third]),
+      settled: {
+        automatic: false,
+        shortfall: { changedTaskIds: [], unclosedTaskIds: [third.id], followUpNotCreated: false },
+      },
+    }),
+  )
+  assert.equal(hasBulkClose(), false, "retrying another Task must not clear the recheck")
+  assert.match(row(second).textContent ?? "", /Changed since you opened this/)
   await act(async () => checkbox(second).click())
+  await act(async () => checkbox(third).click())
+  assert.equal(hasBulkClose(), true, "bulk close returns after the changed Task is rechecked")
+  await act(async () => checkbox(third).click())
   const close = [...page.host.querySelectorAll("button")].find((item) => /^Close 2/.test(item.textContent ?? ""))!
   await act(async () => close.click())
   assert.deepEqual(sent, [

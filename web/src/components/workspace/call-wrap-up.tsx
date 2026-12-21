@@ -151,9 +151,11 @@ export function CallWrapUpView({
   }
   const shortfall = settled?.shortfall
   const [appliedShortfall, setAppliedShortfall] = useState(shortfall)
+  const [changed, setChanged] = useState(() => new Set(shortfall?.changedTaskIds))
   if (shortfall !== appliedShortfall) {
     setAppliedShortfall(shortfall)
     if (shortfall) {
+      setChanged(new Set([...changed, ...shortfall.changedTaskIds]))
       setState((current) => ({
         ...current,
         ticks: new Map(
@@ -204,7 +206,10 @@ export function CallWrapUpView({
   const finish = () =>
     settled ? onDismiss() : onSave(wrapUpRequest(call, { ticks: new Map(), followUp }))
   const closeTicked = () => onSave(wrapUpRequest(call, { ticks: ticked, followUp }))
-  const closeAll = () =>
+  const canCloseAll = tasks.length > 1 && ticked.size < tasks.length &&
+    !tasks.some((task) => changed.has(task.id) && !ticked.has(task.id))
+  const closeAll = () => {
+    if (!canCloseAll) return
     onSave(
       wrapUpRequest(call, {
         ticks: new Map(
@@ -216,6 +221,7 @@ export function CallWrapUpView({
         followUp,
       }),
     )
+  }
 
   return (
     <>
@@ -290,7 +296,7 @@ export function CallWrapUpView({
                   thisCall={task.id === callTaskID}
                   callerName={names.length > 1 ? task.callerName : undefined}
                   note={
-                    shortfall?.changedTaskIds.includes(task.id)
+                    changed.has(task.id)
                       ? "Changed since you opened this"
                       : shortfall?.unclosedTaskIds.includes(task.id)
                         ? "Not closed"
@@ -341,7 +347,7 @@ export function CallWrapUpView({
             Keep all open
           </Button>
         )}
-        {tasks.length > 1 && ticked.size < tasks.length && (
+        {canCloseAll && (
           <Button variant="outline" data-testid="call-wrap-up-close-all" disabled={saving} onClick={closeAll}>
             {`Close all ${tasks.length}`}
           </Button>
