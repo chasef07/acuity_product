@@ -1120,17 +1120,46 @@ func TestEngagementSummaryRouteReturnsTasksAndNamesForAnAuthorizedPhone(t *testi
 		t.Fatalf("denials without a readable Location = %v, want the summary to match the timeline's 403", denials)
 	}
 
+	deprecatedURL := func(route, target, practiceID string) string {
+		return server.URL + "/v1/engagements/" + url.PathEscape(target) + "/" + route + "?practiceId=" + practiceID
+	}
 	for _, route := range []string{"summary", "timeline"} {
-		response := request(t, server.Client(), http.MethodGet,
-			server.URL+"/v1/engagements/"+url.PathEscape(phone)+"/"+route+"?practiceId="+authorization.Practice.ID,
-			"summary-token", nil)
-		body := readBody(t, response)
-		_ = response.Body.Close()
-		if response.StatusCode != http.StatusNotFound {
-			t.Fatalf("removed phone-in-path %s route status = %d, want 404", route, response.StatusCode)
+		posted := request(t, server.Client(), http.MethodPost,
+			engagementURL(route), "summary-token", engagementBody(phone, authorization.Practice.ID))
+		postedBody := readBody(t, posted)
+		_ = posted.Body.Close()
+		deprecated := request(t, server.Client(), http.MethodGet,
+			deprecatedURL(route, phone, authorization.Practice.ID), "summary-token", nil)
+		deprecatedBody := readBody(t, deprecated)
+		_ = deprecated.Body.Close()
+		if posted.StatusCode != http.StatusOK || deprecated.StatusCode != http.StatusOK || postedBody != deprecatedBody {
+			t.Fatalf("deprecated GET %s = %d %s, want the POST answer %d %s",
+				route, deprecated.StatusCode, deprecatedBody, posted.StatusCode, postedBody)
 		}
-		if strings.Contains(body, "Reyes") || strings.Contains(body, "Synthetic request") {
-			t.Fatalf("removed phone-in-path %s route leaked protected data: %s", route, body)
+	}
+	for name, check := range map[string]struct {
+		target     string
+		practiceID string
+		token      string
+		status     int
+	}{
+		"denied Practice":      {phone, otherPracticeID, "summary-token", http.StatusForbidden},
+		"no readable Location": {phone, authorization.Practice.ID, "unplaced-token", http.StatusForbidden},
+		"invalid phone":        {"not-a-phone", authorization.Practice.ID, "summary-token", http.StatusBadRequest},
+		"no credential":        {phone, authorization.Practice.ID, "", http.StatusUnauthorized},
+	} {
+		for _, route := range []string{"summary", "timeline"} {
+			response := request(t, server.Client(), http.MethodGet,
+				deprecatedURL(route, check.target, check.practiceID), check.token, nil)
+			body := readBody(t, response)
+			_ = response.Body.Close()
+			if response.StatusCode != check.status {
+				t.Fatalf("deprecated GET %s %s status = %d, want %d, body = %s",
+					route, name, response.StatusCode, check.status, body)
+			}
+			if strings.Contains(body, "Reyes") || strings.Contains(body, "Synthetic request") {
+				t.Fatalf("deprecated GET %s %s leaked protected data: %s", route, name, body)
+			}
 		}
 	}
 }

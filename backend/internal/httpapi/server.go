@@ -991,6 +991,33 @@ func (server *Server) QueryEngagementTimeline(w http.ResponseWriter, r *http.Req
 	if !server.decodeJSON(w, r, &body) {
 		return
 	}
+	server.engagementTimeline(w, r, identity, body)
+}
+
+func (server *Server) GetEngagementTimeline(
+	w http.ResponseWriter,
+	r *http.Request,
+	phone string,
+	params api.GetEngagementTimelineParams,
+) {
+	identity, ok := server.portalIdentity(w, r)
+	if !ok {
+		return
+	}
+	server.engagementTimeline(w, r, identity, api.EngagementTimelineQueryRequest{
+		PracticeId: params.PracticeId,
+		Phone:      phone,
+		Cursor:     params.Cursor,
+		Limit:      params.Limit,
+	})
+}
+
+func (server *Server) engagementTimeline(
+	w http.ResponseWriter,
+	r *http.Request,
+	identity access.Identity,
+	body api.EngagementTimelineQueryRequest,
+) {
 	normalized, err := contactcontext.NormalizePhone(body.Phone)
 	if err != nil {
 		server.writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "The request is invalid.", false)
@@ -1029,6 +1056,31 @@ func (server *Server) QueryEngagementSummary(w http.ResponseWriter, r *http.Requ
 	if !server.decodeJSON(w, r, &body) {
 		return
 	}
+	server.engagementSummary(w, r, identity, body)
+}
+
+func (server *Server) GetEngagementSummary(
+	w http.ResponseWriter,
+	r *http.Request,
+	phone string,
+	params api.GetEngagementSummaryParams,
+) {
+	identity, ok := server.portalIdentity(w, r)
+	if !ok {
+		return
+	}
+	server.engagementSummary(w, r, identity, api.EngagementSummaryQueryRequest{
+		PracticeId: params.PracticeId,
+		Phone:      phone,
+	})
+}
+
+func (server *Server) engagementSummary(
+	w http.ResponseWriter,
+	r *http.Request,
+	identity access.Identity,
+	body api.EngagementSummaryQueryRequest,
+) {
 	normalized, err := contactcontext.NormalizePhone(body.Phone)
 	if err != nil {
 		server.writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "The request is invalid.", false)
