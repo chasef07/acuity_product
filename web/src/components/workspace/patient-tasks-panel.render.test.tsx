@@ -10,6 +10,7 @@ import { DataProvider } from "../../lib/data/provider.tsx"
 import { useLiveRefresh } from "../../lib/data/queries.ts"
 import { PatientActionsView, PatientIdentityView } from "./patient-bar.tsx"
 import { PatientTasksPanelView } from "./patient-tasks-panel.tsx"
+import { TaskCallAction } from "./task-call-action.tsx"
 import { type PatientTasksPlacement, TaskCallContext } from "./task-call-context.tsx"
 
 const now = Date.parse("2026-08-30T15:00:00Z")
@@ -451,6 +452,13 @@ test("a selected Task opens in place inside the patient's Task list, and a text 
 type HeaderProps = Partial<ComponentProps<typeof PatientIdentityView>> & Partial<ComponentProps<typeof PatientActionsView>>
 
 const engagementNorth = { phone: "+15551234567", locations: [{ id: "location-north", name: "North Office" }] }
+const readyCalling = {
+  callingOccupied: false,
+  outboundPending: false,
+  ownsSoftphone: true,
+  mediaState: "ready",
+  startOutbound: async () => undefined,
+} satisfies NonNullable<HeaderProps["calling"]>
 
 function headerView(props: HeaderProps = {}) {
   const shared = { engagement: engagementNorth, practiceID: "practice-1", route: "location-north", ...props }
@@ -461,7 +469,7 @@ function headerView(props: HeaderProps = {}) {
         <PatientActionsView
           patientTasksOpen={false}
           onPatientTasks={() => {}}
-          calling={{ callingOccupied: false, outboundPending: false, ownsSoftphone: true, startOutbound: async () => undefined }}
+          calling={readyCalling}
           {...shared}
         />
       </header>
@@ -504,7 +512,7 @@ test("a patient seen at several offices picks the office in the top bar, and Cal
   assert.match(unchosen, /<button[^>]*disabled=""[^>]*title="Call|<button[^>]*title="Call[^"]*"[^>]*disabled=""/)
   const chosen = header({ engagement: offices, route: "location-south" })
   assert.doesNotMatch(chosen, /<button[^>]*title="Call[^"]*"[^>]*disabled=""|<button[^>]*disabled=""[^>]*title="Call/)
-  const action = header({ callAction: <button type="button">Call this Task</button> })
+  const action = header({ callAction: () => <button type="button">Call this Task</button> })
   assert.match(action, />Call this Task</)
   assert.doesNotMatch(action, /title="Call \(555\)/, "a Task's own call replaces the plain Call")
 })
@@ -514,7 +522,7 @@ test("the chosen office reaches Call, and a Task call failure shows under the ac
   const offices = { phone: "+15551234567", locations: [{ id: "location-north", name: "North Office" }, { id: "location-south", name: "South Office" }] }
   const chosen: string[] = []
   const started: string[] = []
-  const calling = { callingOccupied: false, outboundPending: false, ownsSoftphone: true, startOutbound: async (locationID: string) => { started.push(locationID); return undefined } }
+  const calling = { ...readyCalling, startOutbound: async (locationID: string) => { started.push(locationID); return undefined } }
   const render = (route: string) => page.render(headerView({ engagement: offices, route, onRoute: (id: string) => chosen.push(id), calling }))
   await render("")
   const office = page.host.querySelector<HTMLSelectElement>('select[aria-label="Sender office"]')!
@@ -528,8 +536,82 @@ test("the chosen office reaches Call, and a Task call failure shows under the ac
   await act(async () => call.click())
   assert.deepEqual(started, ["location-south"])
 
-  const failed = header({ callAction: <button type="button">Call this Task</button>, callError: "This Task cannot be called right now." })
+  const failed = header({ callAction: () => <button type="button">Call this Task</button>, callError: "This Task cannot be called right now." })
   assert.match(failed, /role="alert"[^>]*>This Task cannot be called right now\.</)
+})
+
+test("Task and direct calls explain the same browser and audio blockers", () => {
+  const taskAction = (blockedReason: string | undefined) => (
+    <TaskCallAction task={fiveTasks[0]} blockedReason={blockedReason} pending={false} onCall={() => {}} />
+  )
+  for (const [change, reason] of [
+    [{ callingOccupied: true }, "Finish the current call first."],
+    [{ ownsSoftphone: false }, "Connect calling in this browser."],
+    [{ mediaState: "registering" }, "Connecting call audio…"],
+    [{ mediaState: "reconnecting" }, "Reconnecting call audio…"],
+    [{ mediaState: "unavailable" }, "Reconnect call audio."],
+  ] as const) {
+    for (const callAction of [undefined, taskAction]) {
+      const markup = header({ calling: { ...readyCalling, ...change }, callAction })
+      const doc = JSDOM.fragment(markup)
+      const button = doc.querySelector<HTMLButtonElement>('button[title^="Call"]')!
+      assert.equal(button.disabled, true)
+      const status = doc.getElementById(button.getAttribute("aria-describedby")!)!
+      assert.equal(status.getAttribute("role"), "status")
+      assert.equal(status.textContent, reason)
+      assert.doesNotMatch(markup, /Checking Call route|not enabled for this account/)
+    }
+  }
+  assert.match(header({ callAction: taskAction }), /Checking Call route/)
+})
+
+test("Task dialing requires an eligible route even when audio is ready", async (t) => {
+  const page = await harness(t)
+  const previousAPIURL = process.env.NEXT_PUBLIC_PORTAL_API_URL
+  process.env.NEXT_PUBLIC_PORTAL_API_URL = "http://portal.test"
+  clearAccessToken()
+  t.after(() => {
+    clearAccessToken()
+    if (previousAPIURL === undefined) delete process.env.NEXT_PUBLIC_PORTAL_API_URL
+    else process.env.NEXT_PUBLIC_PORTAL_API_URL = previousAPIURL
+  })
+  const reads: string[] = []
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+    if (url === "/api/auth/token") return Response.json({ token: "synthetic-token" })
+    const path = new URL(url).pathname
+    reads.push(path)
+    return Response.json({ eligible: path.includes("task-second"), reason: "No outbound route." })
+  })
+  const calls: string[] = []
+  const render = (task: Task, ownsSoftphone: boolean) => page.render(headerView({
+    route: "",
+    calling: { ...readyCalling, ownsSoftphone },
+    callAction: (blockedReason) => (
+      <TaskCallAction key={task.id} task={task} blockedReason={blockedReason} pending={false} onCall={(item) => calls.push(item.id)} />
+    ),
+  }))
+  const button = () => page.host.querySelector<HTMLButtonElement>('button[title="Call this Task"]')!
+  const settle = async () => {
+    for (let i = 0; i < 50 && page.host.textContent?.includes("Checking Call route"); i++) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+    }
+  }
+  await render(fiveTasks[0], false)
+  assert.deepEqual(reads, [])
+  await render(fiveTasks[0], true)
+  await settle()
+  assert.match(page.host.textContent ?? "", /No outbound route/)
+  assert.ok(button().disabled)
+  await render(fiveTasks[1], true)
+  await settle()
+  assert.equal(button().disabled, false)
+  await act(async () => button().click())
+  await render(fiveTasks[1], false)
+  assert.ok(button().disabled)
+  await act(async () => button().click())
+  assert.deepEqual(calls, [fiveTasks[1].id])
+  assert.deepEqual(reads, ["/v1/calling/tasks/task-first/eligibility", "/v1/calling/tasks/task-second/eligibility"])
 })
 
 test("the header reopens the patient panel, naming the open Tasks when there are some", async (t) => {

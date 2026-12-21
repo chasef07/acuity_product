@@ -7,7 +7,7 @@ import { JSDOM } from "jsdom"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { MessageConversation } from "./message-conversation.tsx"
-import { PatientIdentityView, senderRoute } from "./patient-bar.tsx"
+import { PatientActions, PatientIdentityView, senderRoute } from "./patient-bar.tsx"
 import { TextReviewCard, textReviewKey } from "./text-conversation-action.tsx"
 import { TaskCallContext } from "./task-call-context.tsx"
 import { TaskCallAction } from "./task-call-action.tsx"
@@ -46,9 +46,18 @@ test("an accessible practice renders calling navigation and the Task call action
         onCallConnected={() => {}}
         onDisposition={() => {}}
       >
-        {(_activeCall, occupied) => <>
+        {() => <>
           <CallingRailControl workActive />
-          <TaskCallAction task={projectedTask()} canCall={!occupied} pending={false} onCall={() => {}} />
+          <PatientActions
+            engagement={projectedWorkspace(projectedTask()).selection.engagement!}
+            practiceID="practice-1"
+            route=""
+            patientTasksOpen={false}
+            onPatientTasks={() => {}}
+            callAction={(blockedReason) => (
+              <TaskCallAction task={projectedTask()} blockedReason={blockedReason} pending={false} onCall={() => {}} />
+            )}
+          />
         </>}
       </CallingDock>
     </SidebarProvider>
@@ -56,7 +65,8 @@ test("an accessible practice renders calling navigation and the Task call action
   )
   assert.match(markup, /aria-label="Receive calls"/)
   assert.match(markup, /role="switch"/)
-  assert.match(markup, /Checking Call route/)
+  assert.match(markup, /Connect calling in this browser/)
+  assert.match(markup, /title="Call this Task"/)
   assert.match(markup, /<audio/)
 })
 

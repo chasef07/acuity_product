@@ -1,7 +1,7 @@
 "use client"
 
 import { type ReactNode, useState } from "react"
-import { BanIcon, CheckIcon, CopyIcon, EllipsisIcon, PanelRightIcon, PhoneCallIcon } from "lucide-react"
+import { BanIcon, CheckIcon, CopyIcon, EllipsisIcon, PanelRightIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -18,6 +18,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useCallingNavigation } from "@/components/workspace/calling-dock"
+import { OutboundCallButton } from "@/components/workspace/outbound-call-button"
 import { useCopyState } from "@/hooks/use-copy-state"
 import type { PhoneSummary } from "@/lib/api/generated/types.gen"
 import { blockSender, useBlockedSender, useEngagementSummary } from "@/lib/clients/engagement"
@@ -126,14 +127,22 @@ export function PatientIdentityView({
 
 type PatientActionsCalling = Pick<
   ReturnType<typeof useCallingNavigation>,
-  "callingOccupied" | "outboundPending" | "ownsSoftphone" | "startOutbound"
+  "callingOccupied" | "outboundPending" | "ownsSoftphone" | "mediaState" | "startOutbound"
 >
+
+function outboundBlock(calling: PatientActionsCalling) {
+  if (calling.callingOccupied || calling.outboundPending) return "Finish the current call first."
+  if (!calling.ownsSoftphone) return "Connect calling in this browser."
+  if (calling.mediaState === "registering") return "Connecting call audio…"
+  if (calling.mediaState === "reconnecting") return "Reconnecting call audio…"
+  if (calling.mediaState !== "ready") return "Reconnect call audio."
+}
 
 type PatientActionsProps = {
   engagement: EngagementSummary
   practiceID: string
   route: string
-  callAction?: ReactNode
+  callAction?: (blockedReason: string | undefined) => ReactNode
   callError?: string
   patientTasksOpen: boolean
   onPatientTasks: () => void
@@ -197,34 +206,23 @@ export function PatientActionsView({
 }) {
   const openTaskCount = caller?.openTaskCount ?? 0
   const [callError, setCallError] = useState("")
-  const { callingOccupied, outboundPending, ownsSoftphone, startOutbound } = calling
+  const { outboundPending, startOutbound } = calling
+  const blockedReason = outboundBlock(calling)
   const shownError = actionError || callError
   return (
     <div className="relative flex shrink-0 items-center gap-1.5 max-sm:gap-1">
-      {callAction ?? (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
+      {callAction ? callAction(blockedReason) : (
+        <OutboundCallButton
           title={`Call ${formatPhone(engagement.phone)}`}
-          disabled={!route || !ownsSoftphone || callingOccupied}
+          blockedReason={blockedReason ?? (route ? undefined : "Choose an office to call.")}
+          pendingLabel={outboundPending ? "Calling…" : undefined}
           onClick={() => {
             setCallError("")
             void startOutbound(route, engagement.phone).then(
               (requestError) => setCallError(requestError ?? ""),
             )
           }}
-        >
-          {outboundPending ? (
-            <>
-              <Spinner data-icon="inline-start" /> Calling…
-            </>
-          ) : (
-            <>
-              <PhoneCallIcon data-icon="inline-start" /> Call
-            </>
-          )}
-        </Button>
+        />
       )}
       {textsBlocked && (
         <span data-testid="texts-blocked" className="flex items-center gap-1 text-xs text-muted-foreground">

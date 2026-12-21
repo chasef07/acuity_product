@@ -59,6 +59,7 @@ type CallingNavigationContext = {
   availabilityPending: boolean
   available: boolean
   ownsSoftphone: boolean
+  mediaState: SoftphoneRuntimeSnapshot["readiness"]["mediaState"]
   outboundPending: boolean
   recoverCalling: () => void
   setAvailability: (available: boolean) => void
@@ -224,6 +225,7 @@ export function CallingDock({
         availabilityPending: snapshot.pending.availability,
         available: snapshot.lease?.available ?? false,
         ownsSoftphone: snapshot.lease?.owner ?? false,
+        mediaState: snapshot.readiness.mediaState,
         outboundPending:
           snapshot.pendingCall?.direction === "OUTBOUND" || snapshot.pending.retry,
         recoverCalling: () => void runtime.recover(),

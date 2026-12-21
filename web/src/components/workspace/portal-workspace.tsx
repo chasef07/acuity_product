@@ -430,8 +430,8 @@ export function PortalWorkspace({ defaultSidebarOpen = true }: { defaultSidebarO
                 practiceID={state.scope.practiceID}
                 route={route}
                 callError={taskCallError.taskID && taskCallError.taskID === selectedTask?.id ? taskCallError.message : ""}
-                callAction={selectedTask && selectedTask.state === "OPEN" && taskInFocus ? (
-                        <TaskCallAction key={`call:${selectedTask.id}`} task={selectedTask} canCall={!callingOccupied} pending={Boolean(taskCallRequest)} onCall={(task) => {
+                callAction={selectedTask && selectedTask.state === "OPEN" && taskInFocus ? (blockedReason) => (
+                        <TaskCallAction key={`call:${selectedTask.id}`} task={selectedTask} blockedReason={blockedReason} pending={Boolean(taskCallRequest)} onCall={(task) => {
                           setTaskCallError({ taskID: "", message: "" })
                           void projection.dispatch({ type: "remember-return-task", taskID: task.id })
                           setTaskCallRequest({ id: window.crypto.randomUUID(), taskID: task.id })
