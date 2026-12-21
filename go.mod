@@ -9,6 +9,7 @@ require (
 	github.com/oapi-codegen/runtime v1.7.0
 	github.com/oasdiff/yaml3 v0.0.14
 	github.com/team-telnyx/telnyx-go/v4 v4.102.0
+	google.golang.org/api v0.319.0
 )
 
 require (
@@ -47,7 +48,6 @@ require (
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
-	google.golang.org/api v0.319.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect

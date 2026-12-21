@@ -31,10 +31,11 @@ const (
 	otherCallerToken      = "other-caller-id-token"
 	unverifiedCallerToken = "unverified-caller-id-token"
 	foreignIssuerToken    = "foreign-issuer-id-token"
+	stalledCallerToken    = "stalled-caller-id-token"
 )
 
 func syntheticGoogleValidator(t *testing.T) func(context.Context, string, string) (httpapi.GoogleCallerIdentity, error) {
-	return func(_ context.Context, token, audience string) (httpapi.GoogleCallerIdentity, error) {
+	return func(ctx context.Context, token, audience string) (httpapi.GoogleCallerIdentity, error) {
 		if audience != signUpAudience {
 			t.Errorf("ID token audience = %q, want %q", audience, signUpAudience)
 			return httpapi.GoogleCallerIdentity{}, errors.New("audience mismatch")
@@ -46,6 +47,13 @@ func syntheticGoogleValidator(t *testing.T) func(context.Context, string, string
 			return httpapi.GoogleCallerIdentity{Issuer: googleIssuer, Email: "other-runtime@synthetic-project.iam.gserviceaccount.com", EmailVerified: true}, nil
 		case unverifiedCallerToken:
 			return httpapi.GoogleCallerIdentity{Issuer: googleIssuer, Email: allowedWebCaller}, nil
+		case stalledCallerToken:
+			if _, bounded := ctx.Deadline(); !bounded {
+				t.Error("ID token validation ran without a deadline")
+				return httpapi.GoogleCallerIdentity{}, errors.New("unbounded validation")
+			}
+			<-ctx.Done()
+			return httpapi.GoogleCallerIdentity{}, ctx.Err()
 		case foreignIssuerToken:
 			return httpapi.GoogleCallerIdentity{Issuer: "https://issuer.synthetic.test", Email: allowedWebCaller, EmailVerified: true}, nil
 		}
@@ -123,24 +131,33 @@ func TestSignUpEligibilityRequiresTheAllowedWebCallerOnlyWhenConfigured(t *testi
 		token  string
 		email  string
 		want   int
+		within time.Duration
 	}{
-		{"unenforced accepts a call without a token", open, "", eligibleSignUpEmail, http.StatusNoContent},
-		{"unenforced ignores an invalid token", open, "not-a-google-token", eligibleSignUpEmail, http.StatusNoContent},
-		{"unenforced still denies an unknown email", open, "", unknownSignUpEmail, http.StatusForbidden},
-		{"enforced rejects a call without a token", enforced, "", eligibleSignUpEmail, http.StatusUnauthorized},
-		{"enforced rejects an invalid token", enforced, "not-a-google-token", eligibleSignUpEmail, http.StatusUnauthorized},
-		{"enforced rejects another service account", enforced, otherCallerToken, eligibleSignUpEmail, http.StatusUnauthorized},
-		{"enforced rejects an unverified email claim", enforced, unverifiedCallerToken, eligibleSignUpEmail, http.StatusUnauthorized},
-		{"enforced rejects a non-Google issuer", enforced, foreignIssuerToken, eligibleSignUpEmail, http.StatusUnauthorized},
-		{"enforced hides unknown emails from unauthenticated callers", enforced, "", unknownSignUpEmail, http.StatusUnauthorized},
-		{"enforced admits the web caller for an eligible email", enforced, allowedCallerToken, eligibleSignUpEmail, http.StatusNoContent},
-		{"enforced web caller still sees an unknown email denied", enforced, allowedCallerToken, unknownSignUpEmail, http.StatusForbidden},
+		{"unenforced accepts a call without a token", open, "", eligibleSignUpEmail, http.StatusNoContent, 0},
+		{"unenforced ignores an invalid token", open, "not-a-google-token", eligibleSignUpEmail, http.StatusNoContent, 0},
+		{"unenforced still denies an unknown email", open, "", unknownSignUpEmail, http.StatusForbidden, 0},
+		{"enforced rejects a call without a token", enforced, "", eligibleSignUpEmail, http.StatusUnauthorized, 0},
+		{"enforced rejects an invalid token", enforced, "not-a-google-token", eligibleSignUpEmail, http.StatusUnauthorized, 0},
+		{"enforced rejects another service account", enforced, otherCallerToken, eligibleSignUpEmail, http.StatusUnauthorized, 0},
+		{"enforced rejects an unverified email claim", enforced, unverifiedCallerToken, eligibleSignUpEmail, http.StatusUnauthorized, 0},
+		{"enforced rejects a non-Google issuer", enforced, foreignIssuerToken, eligibleSignUpEmail, http.StatusUnauthorized, 0},
+		{"enforced hides unknown emails from unauthenticated callers", enforced, "", unknownSignUpEmail, http.StatusUnauthorized, 0},
+		{"enforced admits the web caller for an eligible email", enforced, allowedCallerToken, eligibleSignUpEmail, http.StatusNoContent, 0},
+		{"enforced web caller still sees an unknown email denied", enforced, allowedCallerToken, unknownSignUpEmail, http.StatusForbidden, 0},
+		{"unenforced continues the lookup when validation stalls", open, stalledCallerToken, eligibleSignUpEmail, http.StatusNoContent, time.Second},
+		{"unenforced still denies an unknown email when validation stalls", open, stalledCallerToken, unknownSignUpEmail, http.StatusForbidden, time.Second},
+		{"enforced rejects when validation stalls", enforced, stalledCallerToken, eligibleSignUpEmail, http.StatusUnauthorized, 2 * time.Second},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			body, _ := json.Marshal(api.SignUpEligibilityRequest{Email: openapi_types.Email(scenario.email)})
+			started := time.Now()
 			response := request(t, scenario.server.Client(), http.MethodPost,
 				scenario.server.URL+"/v1/access/sign-up-eligibility", scenario.token, body)
+			elapsed := time.Since(started)
 			defer response.Body.Close()
+			if scenario.within > 0 && elapsed > scenario.within {
+				t.Fatalf("response took %s, want within %s", elapsed, scenario.within)
+			}
 			if response.StatusCode != scenario.want {
 				t.Fatalf("status = %d, want %d: %s", response.StatusCode, scenario.want, readBody(t, response))
 			}

@@ -5,12 +5,17 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/chasef07/acuity_product/backend/internal/api"
 	"google.golang.org/api/idtoken"
 )
 
-const googleServiceAccountIssuer = "https://accounts.google.com"
+const (
+	googleServiceAccountIssuer     = "https://accounts.google.com"
+	signUpCallerObserveTimeout     = 500 * time.Millisecond
+	signUpCallerEnforcementTimeout = 1500 * time.Millisecond
+)
 
 type googleCallerIdentity struct {
 	Issuer        string
@@ -84,8 +89,14 @@ func (a *SignUpEligibilityAuthorizer) inspect(r *http.Request) signUpCallerCheck
 	if a == nil || a.validator == nil || a.audience == "" {
 		return check
 	}
-	identity, err := a.validator.Validate(r.Context(), token, a.audience)
-	if err != nil {
+	timeout := signUpCallerObserveTimeout
+	if a.Enforced() {
+		timeout = signUpCallerEnforcementTimeout
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	identity, err := a.validator.Validate(ctx, token, a.audience)
+	if err != nil || ctx.Err() != nil {
 		return check
 	}
 	check.googleSigned = identity.Issuer == googleServiceAccountIssuer && identity.EmailVerified
