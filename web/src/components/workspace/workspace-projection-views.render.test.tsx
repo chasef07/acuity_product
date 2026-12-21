@@ -11,7 +11,7 @@ import { PatientIdentityView, senderRoute } from "./patient-bar.tsx"
 import { TextReviewCard, textReviewKey } from "./text-conversation-action.tsx"
 import { TaskCallContext } from "./task-call-context.tsx"
 import { TaskCallAction } from "./task-call-action.tsx"
-import { VoicemailSource } from "./recording-source.tsx"
+import { CallRecordingSource, VoicemailSource } from "./recording-source.tsx"
 import { CallingDock } from "./calling-dock.tsx"
 import { WorkEmptyState } from "./work-empty-state.tsx"
 import { CallingRailControl } from "./workspace-rail-button.tsx"
@@ -1224,6 +1224,122 @@ test("a voicemail played to the end completes its Task as done", async (t) => {
     await act(async () => root.unmount())
     dom.window.close()
   }
+})
+
+async function playbackRefreshHarness(t: TestContext) {
+  const dom = installDOM()
+  const previousAPIURL = process.env.NEXT_PUBLIC_PORTAL_API_URL
+  process.env.NEXT_PUBLIC_PORTAL_API_URL = "http://portal.test"
+  clearAccessToken()
+  const harness = { mints: 0, mintStatus: 200, plays: 0, seeks: [] as number[], position: 0 }
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+    if (url === "/api/auth/token") return Response.json({ token: "synthetic-token" })
+    assert.equal(new URL(url).pathname, "/v1/calling/calls/call-1/recording-playback")
+    harness.mints += 1
+    return harness.mintStatus === 200
+      ? Response.json({ token: `synthetic-playback-${harness.mints}`, expiresAt: "2026-08-30T13:00:00Z" })
+      : Response.json({ code: "UNAVAILABLE" }, { status: harness.mintStatus })
+  })
+  dom.window.HTMLMediaElement.prototype.play = async () => { harness.plays += 1 }
+  Object.defineProperty(dom.window.HTMLMediaElement.prototype, "currentTime", {
+    configurable: true,
+    get: () => harness.position,
+    set: (value: number) => { harness.seeks.push(value); harness.position = value },
+  })
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const call = {
+    id: "call-1",
+    recording: { audioState: "READY", durationSeconds: 1800 },
+  } as ComponentProps<typeof CallRecordingSource>["call"]
+  await act(async () => root.render(<DataProvider><CallRecordingSource call={call} /></DataProvider>))
+  t.after(async () => {
+    await act(async () => root.unmount())
+    clearAccessToken()
+    if (previousAPIURL === undefined) delete process.env.NEXT_PUBLIC_PORTAL_API_URL
+    else process.env.NEXT_PUBLIC_PORTAL_API_URL = previousAPIURL
+    dom.window.close()
+  })
+  const audio = () => host.querySelector<HTMLAudioElement>('audio[aria-label="Call recording"]')
+  const fire = async (type: string) => {
+    await act(async () => { audio()!.dispatchEvent(new dom.window.Event(type)) })
+  }
+  const failed = () => /The call recording could not be opened/.test(host.textContent!)
+  const start = async () => {
+    await act(async () => [...host.querySelectorAll("button")].find((candidate) => candidate.textContent === "Play")!.click())
+    await waitFor(() => audio() !== null)
+  }
+  return { harness, audio, fire, failed, start }
+}
+
+test("an expired playback token is refreshed once and resumes where it stopped", async (t) => {
+  const { harness, audio, fire, failed, start } = await playbackRefreshHarness(t)
+  await start()
+  assert.equal(audio()!.src, "http://portal.test/v1/calling/recording-playback/synthetic-playback-1")
+  await fire("loadedmetadata")
+  await fire("play")
+  harness.position = 912.5
+  const playsBeforeExpiry = harness.plays
+  await fire("error")
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  assert.equal(harness.mints, 2)
+  assert.equal(harness.plays, playsBeforeExpiry, "the refreshed source waits for its metadata before playing")
+  await fire("loadedmetadata")
+  assert.deepEqual(harness.seeks, [912.5])
+  assert.equal(harness.plays, playsBeforeExpiry + 1)
+  assert.equal(failed(), false)
+})
+
+test("a refreshed playback that fails again shows the error and mints nothing more", async (t) => {
+  const { harness, audio, fire, failed, start } = await playbackRefreshHarness(t)
+  await start()
+  await fire("loadedmetadata")
+  await fire("play")
+  await fire("error")
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await fire("loadedmetadata")
+  await fire("error")
+  await waitFor(failed)
+  await fire("error")
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+  assert.equal(harness.mints, 2)
+})
+
+test("a paused playback whose token expires is refreshed without resuming", async (t) => {
+  const { harness, audio, fire, failed, start } = await playbackRefreshHarness(t)
+  await start()
+  await fire("loadedmetadata")
+  await fire("play")
+  await fire("pause")
+  harness.position = 300
+  const plays = harness.plays
+  await fire("error")
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await fire("loadedmetadata")
+  assert.deepEqual(harness.seeks, [300])
+  assert.equal(harness.plays, plays)
+  assert.equal(failed(), false)
+})
+
+test("a refresh whose new token cannot be issued shows the error", async (t) => {
+  const { harness, fire, failed, start } = await playbackRefreshHarness(t)
+  await start()
+  await fire("loadedmetadata")
+  harness.mintStatus = 503
+  await fire("error")
+  await waitFor(failed)
+  assert.equal(harness.mints, 2)
+})
+
+test("a playback that fails before it opens keeps the existing error and mints no new token", async (t) => {
+  const { harness, fire, failed, start } = await playbackRefreshHarness(t)
+  await start()
+  await fire("error")
+  await waitFor(failed)
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+  assert.equal(harness.mints, 1)
 })
 
 async function waitFor(ready: () => boolean) {

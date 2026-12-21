@@ -153,10 +153,15 @@ function RecordingSource({
   const [loading, setLoading] = useState(autoPlay && playable)
   const [error, setError] = useState("")
   const audioRef = useRef<HTMLAudioElement>(null)
+  const started = useRef(false)
+  const playing = useRef(false)
+  const refreshed = useRef(false)
+  const resume = useRef<{ time: number; playing: boolean } | undefined>(undefined)
   const presentation = recordingPresentation[kind]
+  const openError = `The ${presentation.label} could not be opened.`
 
   useEffect(() => {
-    if (audioURL) void audioRef.current?.play().catch(() => undefined)
+    if (audioURL && !resume.current) void audioRef.current?.play().catch(() => undefined)
   }, [audioURL])
 
   const stateLabel =
@@ -177,6 +182,9 @@ function RecordingSource({
   }
 
   async function authorizePlayback() {
+    started.current = false
+    refreshed.current = false
+    resume.current = undefined
     await onBeforePlay?.()
     const playback = await issueRecordingPlayback(kind, call.id)
     setLoading(false)
@@ -184,6 +192,38 @@ function RecordingSource({
     else if (playback.failure.kind !== "signedOut") {
       setError("Playback authorization is unavailable.")
     }
+  }
+
+  async function refreshPlayback() {
+    const playback = await issueRecordingPlayback(kind, call.id)
+    if (playback.ok) setAudioURL(playback.data)
+    else {
+      resume.current = undefined
+      setError(openError)
+    }
+  }
+
+  function audioFailed() {
+    const audio = audioRef.current
+    if (!audio || !started.current || refreshed.current) {
+      resume.current = undefined
+      setError(openError)
+      return
+    }
+    refreshed.current = true
+    started.current = false
+    resume.current = { time: audio.currentTime, playing: playing.current }
+    void refreshPlayback()
+  }
+
+  function audioOpened() {
+    started.current = true
+    const audio = audioRef.current
+    const pending = resume.current
+    if (!audio || !pending) return
+    resume.current = undefined
+    audio.currentTime = pending.time
+    if (pending.playing) void audio.play().catch(() => undefined)
   }
 
   const playOnOpen = useEffectEvent(() => {
@@ -221,8 +261,14 @@ function RecordingSource({
           controlsList="nodownload"
           preload="metadata"
           src={audioURL}
-          onEnded={onEnded}
-          onError={() => setError(`The ${presentation.label} could not be opened.`)}
+          onLoadedMetadata={audioOpened}
+          onPlay={() => { playing.current = true }}
+          onPause={() => { playing.current = false }}
+          onEnded={() => {
+            playing.current = false
+            onEnded?.()
+          }}
+          onError={audioFailed}
           className="mt-3 h-9 max-w-full"
         />
       )}
