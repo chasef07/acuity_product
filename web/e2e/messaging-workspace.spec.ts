@@ -23,7 +23,7 @@ test("mobile phone search keeps Call visible across multiple offices", async ({
     await timelineGate
     await route.continue()
   }
-  await page.route(/\/v1\/engagements\/[^/]+\/timeline/, delayedTimeline)
+  await page.route(/\/v1\/engagements\/timeline\/query/, delayedTimeline)
 
   const searchInput = page.getByLabel("Search tasks, names, or phone")
   const submitButton = page.getByRole("button", { name: "Search" })
@@ -39,7 +39,7 @@ test("mobile phone search keeps Call visible across multiple offices", async ({
   ).toBeVisible()
   releaseTimeline()
   await expect(page.getByText("No activity yet", { exact: true })).toBeVisible()
-  await page.unroute(/\/v1\/engagements\/[^/]+\/timeline/, delayedTimeline)
+  await page.unroute(/\/v1\/engagements\/timeline\/query/, delayedTimeline)
   await expect(page.getByLabel("Sender office")).toBeVisible()
   await expect(page.getByRole("button", { name: "More patient actions" })).toBeVisible()
   for (const width of [390, 360]) {

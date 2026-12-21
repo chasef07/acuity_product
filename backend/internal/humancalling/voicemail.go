@@ -607,7 +607,7 @@ func (m *Module) issuePlaybackCapability(
 	durationSeconds int64,
 ) (PlaybackCapability, error) {
 	const minimumLifetime = 5 * time.Minute
-	const maximumLifetime = 4 * time.Hour
+	const maximumLifetime = 15 * time.Minute
 	lifetime := minimumLifetime
 	maximumDurationSeconds := int64((maximumLifetime - minimumLifetime) / time.Second)
 	if durationSeconds >= maximumDurationSeconds {

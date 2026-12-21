@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -862,11 +861,14 @@ func TestAIInteractionIngestionIsAuthenticatedAndIdempotent(t *testing.T) {
 		t.Fatalf("create unified history Task fixture: %v", err)
 	}
 
+	timelineBody, _ := json.Marshal(map[string]string{
+		"practiceId": practiceID,
+		"phone":      "+17275550199",
+	})
 	timeline := request(
-		t, server.Client(), http.MethodGet,
-		server.URL+"/v1/engagements/+17275550199/timeline?practiceId="+
-			url.QueryEscape(practiceID),
-		"admin-token", nil,
+		t, server.Client(), http.MethodPost,
+		server.URL+"/v1/engagements/timeline/query",
+		"admin-token", timelineBody,
 	)
 	if timeline.StatusCode != http.StatusOK {
 		t.Fatalf("AI Interaction Engagement History status = %d, body = %s",

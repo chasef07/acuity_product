@@ -818,34 +818,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-  /v1/engagements/{phone}/timeline:
-    get:
-      operationId: getEngagementTimeline
-      summary: Read one authorized exact-phone Engagement History.
-      parameters:
-        - name: phone
-          in: path
-          required: true
-          schema:
-            type: string
-            minLength: 8
-            maxLength: 32
-        - name: practiceId
-          in: query
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: cursor
-          in: query
-          schema:
-            type: string
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 50
+  /v1/engagements/timeline/query:
+    post:
+      operationId: queryEngagementTimeline
+      summary: Read one authorized exact-phone Engagement History with the phone in the request body.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EngagementTimelineQueryRequest"
       responses:
         "200":
           description: Chronological exact-phone Engagement History.
@@ -861,24 +843,16 @@ paths:
           $ref: "#/components/responses/Denied"
         "503":
           $ref: "#/components/responses/Unavailable"
-  /v1/engagements/{phone}/summary:
-    get:
-      operationId: getEngagementSummary
-      summary: Read the names and Tasks for one authorized exact phone.
-      parameters:
-        - name: phone
-          in: path
-          required: true
-          schema:
-            type: string
-            minLength: 8
-            maxLength: 32
-        - name: practiceId
-          in: query
-          required: true
-          schema:
-            type: string
-            format: uuid
+  /v1/engagements/summary/query:
+    post:
+      operationId: queryEngagementSummary
+      summary: Read the names and Tasks for one authorized exact phone with the phone in the request body.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EngagementSummaryQueryRequest"
       responses:
         "200":
           description: Names seen on the phone, its open Tasks, and the Tasks closed in the last 24 hours.
@@ -3929,6 +3903,36 @@ components:
         type:
           type: string
           enum: [CALL, VOICEMAIL]
+    EngagementTimelineQueryRequest:
+      type: object
+      additionalProperties: false
+      required: [practiceId, phone]
+      properties:
+        practiceId:
+          type: string
+          format: uuid
+        phone:
+          type: string
+          minLength: 8
+          maxLength: 32
+        cursor:
+          type: string
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+    EngagementSummaryQueryRequest:
+      type: object
+      additionalProperties: false
+      required: [practiceId, phone]
+      properties:
+        practiceId:
+          type: string
+          format: uuid
+        phone:
+          type: string
+          minLength: 8
+          maxLength: 32
     BlockedSenderReadRequest:
       type: object
       additionalProperties: false

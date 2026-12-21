@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 	"time"
 
@@ -264,15 +263,18 @@ func TestGeneratedHTTPMessagingJourneyUsesProviderEvidenceAndExplicitTasks(t *te
 		t.Fatalf("process HTTP inbound receipt = %t, %v", processed, err)
 	}
 
-	engagementTimelineURL := portal.URL + "/v1/engagements/+17275550199/timeline?practiceId=" +
-		url.QueryEscape(authorization.Practice.ID)
+	engagementTimelineURL := portal.URL + "/v1/engagements/timeline/query"
+	timelineBody, _ := json.Marshal(map[string]any{
+		"practiceId": authorization.Practice.ID,
+		"phone":      "+17275550199",
+	})
 	timelineResponse := request(
 		t,
 		portal.Client(),
-		http.MethodGet,
+		http.MethodPost,
 		engagementTimelineURL,
 		"message-token",
-		nil,
+		timelineBody,
 	)
 	if timelineResponse.StatusCode != http.StatusOK {
 		t.Fatalf("timeline status = %d, body = %s", timelineResponse.StatusCode, readBody(t, timelineResponse))
@@ -404,10 +406,10 @@ func TestGeneratedHTTPMessagingJourneyUsesProviderEvidenceAndExplicitTasks(t *te
 	engagementResponse := request(
 		t,
 		portal.Client(),
-		http.MethodGet,
+		http.MethodPost,
 		engagementTimelineURL,
 		"message-token",
-		nil,
+		timelineBody,
 	)
 	if engagementResponse.StatusCode != http.StatusOK {
 		t.Fatalf(
@@ -456,17 +458,22 @@ func TestGeneratedHTTPMessagingJourneyUsesProviderEvidenceAndExplicitTasks(t *te
 	pagedIDs := map[string]bool{}
 	cursor := ""
 	for pageNumber := 0; pageNumber < 10; pageNumber++ {
-		endpoint := engagementTimelineURL + "&limit=2"
-		if cursor != "" {
-			endpoint += "&cursor=" + url.QueryEscape(cursor)
+		pageRequest := map[string]any{
+			"practiceId": authorization.Practice.ID,
+			"phone":      "+17275550199",
+			"limit":      2,
 		}
+		if cursor != "" {
+			pageRequest["cursor"] = cursor
+		}
+		pageBody, _ := json.Marshal(pageRequest)
 		pageResponse := request(
 			t,
 			portal.Client(),
-			http.MethodGet,
-			endpoint,
+			http.MethodPost,
+			engagementTimelineURL,
 			"message-token",
-			nil,
+			pageBody,
 		)
 		if pageResponse.StatusCode != http.StatusOK {
 			t.Fatalf(

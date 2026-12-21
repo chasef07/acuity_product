@@ -74,7 +74,8 @@ test("the wrap-up is a dialog named for the patient that Escape and outside clic
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
     if (url === "/api/auth/token") return Response.json({ token: "synthetic-token" })
-    assert.match(url, /\/v1\/engagements\/%2B15551234567\/summary\?practiceId=practice-1/)
+    assert.match(url, /\/v1\/engagements\/summary\/query$/)
+    assert.deepEqual(await (input as Request).json(), { practiceId: "practice-1", phone: "+15551234567" })
     return Response.json({
       phone: "+15551234567", displayName: "Rosa Synthetic", names: ["Rosa Synthetic"],
       openTasks: [task], openTaskCount: 1, closedToday: [],

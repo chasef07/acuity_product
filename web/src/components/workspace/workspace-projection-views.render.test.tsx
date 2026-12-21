@@ -1069,15 +1069,20 @@ function conversationHarness(t: TestContext) {
       conversation.completions.push(body)
       return Response.json({ ...conversation.textTask, state: "COMPLETED" })
     }
-    if (/\/v1\/engagements\/%2B1555123\d{4}\/summary\?/.test(url)) {
+    assert.doesNotMatch(url, /555123/)
+    if (url.endsWith("/v1/engagements/summary/query")) {
+      const body = await (input as Request).json()
+      assert.match(body.phone, /^\+1555123\d{4}$/)
       conversation.summaryRequests += 1
       return Response.json(conversation.summary)
     }
-    assert.match(url, /\/v1\/engagements\/%2B1555123\d{4}\/timeline\?/)
+    assert.match(url, /\/v1\/engagements\/timeline\/query$/)
+    const timelineBody = await (input as Request).json()
+    assert.match(timelineBody.phone, /^\+1555123\d{4}$/)
     conversation.timelineRequests += 1
     await conversation.timelineGate
     return conversation.timelineStatus === 200
-      ? Response.json(conversation.timelinePage(new URL(url).searchParams.get("cursor") ?? ""))
+      ? Response.json(conversation.timelinePage(timelineBody.cursor ?? ""))
       : Response.json(
           { code: "UNAVAILABLE" },
           { status: conversation.timelineStatus },

@@ -1017,13 +1017,17 @@ func TestEngagementSummaryRouteReturnsTasksAndNamesForAnAuthorizedPhone(t *testi
 	}
 	server := httptest.NewServer(handler)
 	defer server.Close()
-	summaryURL := func(target, practiceID string) string {
-		return server.URL + "/v1/engagements/" + url.PathEscape(target) + "/summary?practiceId=" + practiceID
+	engagementURL := func(route string) string {
+		return server.URL + "/v1/engagements/" + route + "/query"
+	}
+	engagementBody := func(target, practiceID string) []byte {
+		body, _ := json.Marshal(map[string]string{"practiceId": practiceID, "phone": target})
+		return body
 	}
 	read := func() api.PhoneSummary {
 		t.Helper()
-		response := request(t, server.Client(), http.MethodGet,
-			summaryURL(phone, authorization.Practice.ID), "summary-token", nil)
+		response := request(t, server.Client(), http.MethodPost,
+			engagementURL("summary"), "summary-token", engagementBody(phone, authorization.Practice.ID))
 		if response.StatusCode != http.StatusOK {
 			t.Fatalf("summary status = %d, body = %s", response.StatusCode, readBody(t, response))
 		}
@@ -1062,8 +1066,8 @@ func TestEngagementSummaryRouteReturnsTasksAndNamesForAnAuthorizedPhone(t *testi
 		t.Fatalf("summary after a close = %#v", after)
 	}
 
-	unknownPhone := request(t, server.Client(), http.MethodGet,
-		summaryURL("+17275550177", authorization.Practice.ID), "summary-token", nil)
+	unknownPhone := request(t, server.Client(), http.MethodPost,
+		engagementURL("summary"), "summary-token", engagementBody("+17275550177", authorization.Practice.ID))
 	if unknownPhone.StatusCode != http.StatusOK {
 		t.Fatalf("summary status for a phone with no history = %d", unknownPhone.StatusCode)
 	}
@@ -1074,39 +1078,60 @@ func TestEngagementSummaryRouteReturnsTasksAndNamesForAnAuthorizedPhone(t *testi
 	_ = unknownPhone.Body.Close()
 
 	for name, check := range map[string]struct {
-		target string
+		body   []byte
 		token  string
 		status int
 	}{
-		"denied Practice": {summaryURL(phone, otherPracticeID), "summary-token", http.StatusForbidden},
+		"denied Practice": {engagementBody(phone, otherPracticeID), "summary-token", http.StatusForbidden},
 		"no readable Location": {
-			summaryURL(phone, authorization.Practice.ID), "unplaced-token", http.StatusForbidden,
+			engagementBody(phone, authorization.Practice.ID), "unplaced-token", http.StatusForbidden,
 		},
-		"invalid phone": {summaryURL("not-a-phone", authorization.Practice.ID), "summary-token", http.StatusBadRequest},
-		"no credential": {summaryURL(phone, authorization.Practice.ID), "", http.StatusUnauthorized},
+		"invalid phone": {
+			engagementBody("not-a-phone", authorization.Practice.ID), "summary-token", http.StatusBadRequest,
+		},
+		"no credential": {engagementBody(phone, authorization.Practice.ID), "", http.StatusUnauthorized},
+		"unknown field": {
+			[]byte(`{"practiceId":"` + authorization.Practice.ID + `","phone":"` + phone + `","extra":true}`),
+			"summary-token", http.StatusBadRequest,
+		},
 	} {
-		response := request(t, server.Client(), http.MethodGet, check.target, check.token, nil)
-		body := readBody(t, response)
-		_ = response.Body.Close()
-		if response.StatusCode != check.status {
-			t.Fatalf("%s status = %d, want %d, body = %s", name, response.StatusCode, check.status, body)
-		}
-		if strings.Contains(body, "Reyes") || strings.Contains(body, "Synthetic request") {
-			t.Fatalf("%s leaked protected data: %s", name, body)
+		for _, route := range []string{"summary", "timeline"} {
+			response := request(t, server.Client(), http.MethodPost, engagementURL(route), check.token, check.body)
+			body := readBody(t, response)
+			_ = response.Body.Close()
+			if response.StatusCode != check.status {
+				t.Fatalf("%s %s status = %d, want %d, body = %s", route, name, response.StatusCode, check.status, body)
+			}
+			if strings.Contains(body, "Reyes") || strings.Contains(body, "Synthetic request") {
+				t.Fatalf("%s %s leaked protected data: %s", route, name, body)
+			}
 		}
 	}
 
 	denials := map[string]string{}
 	for _, route := range []string{"summary", "timeline"} {
-		response := request(t, server.Client(), http.MethodGet,
-			server.URL+"/v1/engagements/"+url.PathEscape(phone)+"/"+route+"?practiceId="+authorization.Practice.ID,
-			"unplaced-token", nil)
+		response := request(t, server.Client(), http.MethodPost,
+			engagementURL(route), "unplaced-token", engagementBody(phone, authorization.Practice.ID))
 		var denial api.ErrorEnvelope
 		decode(t, response, &denial)
 		denials[route] = fmt.Sprintf("%d %s %s", response.StatusCode, denial.Error.Code, denial.Error.Message)
 	}
 	if denials["summary"] != denials["timeline"] || !strings.HasPrefix(denials["summary"], "403 ") {
 		t.Fatalf("denials without a readable Location = %v, want the summary to match the timeline's 403", denials)
+	}
+
+	for _, route := range []string{"summary", "timeline"} {
+		response := request(t, server.Client(), http.MethodGet,
+			server.URL+"/v1/engagements/"+url.PathEscape(phone)+"/"+route+"?practiceId="+authorization.Practice.ID,
+			"summary-token", nil)
+		body := readBody(t, response)
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusNotFound {
+			t.Fatalf("removed phone-in-path %s route status = %d, want 404", route, response.StatusCode)
+		}
+		if strings.Contains(body, "Reyes") || strings.Contains(body, "Synthetic request") {
+			t.Fatalf("removed phone-in-path %s route leaked protected data: %s", route, body)
+		}
 	}
 }
 

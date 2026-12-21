@@ -2,9 +2,9 @@ import { useCallback, useMemo, useState } from "react"
 
 import {
   createMessageFollowUpTask,
-  getEngagementSummary,
-  getEngagementTimeline,
   getMessageAttachment,
+  queryEngagementSummary,
+  queryEngagementTimeline,
   readBlockedSender,
   retryInboundMessageAttachment,
   setBlockedSender,
@@ -43,11 +43,11 @@ export function useEngagementTimeline({
     hold,
     read: async (identity, cursor, transport) => {
       const requestedAt = Date.now()
-      const result = await getEngagementTimeline({
+      const result = await queryEngagementTimeline({
         ...transport,
-        path: { phone: identity.phone },
-        query: {
+        body: {
           practiceId: identity.practiceID,
+          phone: identity.phone,
           ...(cursor ? { cursor } : {}),
           limit: 50,
         },
@@ -111,10 +111,9 @@ export function useEngagementSummary({
     identity: { practiceID, phone },
     enabled,
     read: (identity, transport) =>
-      getEngagementSummary({
+      queryEngagementSummary({
         ...transport,
-        path: { phone: identity.phone },
-        query: { practiceId: identity.practiceID },
+        body: { practiceId: identity.practiceID, phone: identity.phone },
       }),
   })
 }

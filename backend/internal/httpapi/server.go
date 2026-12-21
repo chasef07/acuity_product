@@ -982,17 +982,16 @@ func (server *Server) respondStaffTransfer(
 	server.writeJSON(w, http.StatusOK, response)
 }
 
-func (server *Server) GetEngagementTimeline(
-	w http.ResponseWriter,
-	r *http.Request,
-	phone string,
-	params api.GetEngagementTimelineParams,
-) {
+func (server *Server) QueryEngagementTimeline(w http.ResponseWriter, r *http.Request) {
 	identity, ok := server.portalIdentity(w, r)
 	if !ok {
 		return
 	}
-	normalized, err := contactcontext.NormalizePhone(phone)
+	var body api.EngagementTimelineQueryRequest
+	if !server.decodeJSON(w, r, &body) {
+		return
+	}
+	normalized, err := contactcontext.NormalizePhone(body.Phone)
 	if err != nil {
 		server.writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "The request is invalid.", false)
 		return
@@ -1003,10 +1002,10 @@ func (server *Server) GetEngagementTimeline(
 		ctx,
 		workspace.QueryPhoneTimelineCommand{
 			Identity:   identity,
-			PracticeID: params.PracticeId.String(),
+			PracticeID: body.PracticeId.String(),
 			Phone:      normalized,
-			Cursor:     stringValue(params.Cursor),
-			Limit:      intValue(params.Limit),
+			Cursor:     stringValue(body.Cursor),
+			Limit:      intValue(body.Limit),
 		},
 	)
 	if err != nil {
@@ -1021,17 +1020,16 @@ func (server *Server) GetEngagementTimeline(
 	server.writeJSON(w, http.StatusOK, response)
 }
 
-func (server *Server) GetEngagementSummary(
-	w http.ResponseWriter,
-	r *http.Request,
-	phone string,
-	params api.GetEngagementSummaryParams,
-) {
+func (server *Server) QueryEngagementSummary(w http.ResponseWriter, r *http.Request) {
 	identity, ok := server.portalIdentity(w, r)
 	if !ok {
 		return
 	}
-	normalized, err := contactcontext.NormalizePhone(phone)
+	var body api.EngagementSummaryQueryRequest
+	if !server.decodeJSON(w, r, &body) {
+		return
+	}
+	normalized, err := contactcontext.NormalizePhone(body.Phone)
 	if err != nil {
 		server.writeError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "The request is invalid.", false)
 		return
@@ -1042,7 +1040,7 @@ func (server *Server) GetEngagementSummary(
 		ctx,
 		workspace.QueryPhoneSummaryCommand{
 			Identity:   identity,
-			PracticeID: params.PracticeId.String(),
+			PracticeID: body.PracticeId.String(),
 			Phone:      normalized,
 		},
 	)

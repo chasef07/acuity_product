@@ -751,6 +751,18 @@ export type TaskInteraction = {
     type: 'CALL' | 'VOICEMAIL';
 };
 
+export type EngagementTimelineQueryRequest = {
+    practiceId: string;
+    phone: string;
+    cursor?: string;
+    limit?: number;
+};
+
+export type EngagementSummaryQueryRequest = {
+    practiceId: string;
+    phone: string;
+};
+
 export type BlockedSenderReadRequest = {
     practiceId: string;
     phone: string;
@@ -3152,20 +3164,14 @@ export type GetCallingRecordingPlaybackResponses = {
 
 export type GetCallingRecordingPlaybackResponse = GetCallingRecordingPlaybackResponses[keyof GetCallingRecordingPlaybackResponses];
 
-export type GetEngagementTimelineData = {
-    body?: never;
-    path: {
-        phone: string;
-    };
-    query: {
-        practiceId: string;
-        cursor?: string;
-        limit?: number;
-    };
-    url: '/v1/engagements/{phone}/timeline';
+export type QueryEngagementTimelineData = {
+    body: EngagementTimelineQueryRequest;
+    path?: never;
+    query?: never;
+    url: '/v1/engagements/timeline/query';
 };
 
-export type GetEngagementTimelineErrors = {
+export type QueryEngagementTimelineErrors = {
     /**
      * Invalid request.
      */
@@ -3184,29 +3190,25 @@ export type GetEngagementTimelineErrors = {
     503: ErrorEnvelope;
 };
 
-export type GetEngagementTimelineError = GetEngagementTimelineErrors[keyof GetEngagementTimelineErrors];
+export type QueryEngagementTimelineError = QueryEngagementTimelineErrors[keyof QueryEngagementTimelineErrors];
 
-export type GetEngagementTimelineResponses = {
+export type QueryEngagementTimelineResponses = {
     /**
      * Chronological exact-phone Engagement History.
      */
     200: ConversationTimelinePage;
 };
 
-export type GetEngagementTimelineResponse = GetEngagementTimelineResponses[keyof GetEngagementTimelineResponses];
+export type QueryEngagementTimelineResponse = QueryEngagementTimelineResponses[keyof QueryEngagementTimelineResponses];
 
-export type GetEngagementSummaryData = {
-    body?: never;
-    path: {
-        phone: string;
-    };
-    query: {
-        practiceId: string;
-    };
-    url: '/v1/engagements/{phone}/summary';
+export type QueryEngagementSummaryData = {
+    body: EngagementSummaryQueryRequest;
+    path?: never;
+    query?: never;
+    url: '/v1/engagements/summary/query';
 };
 
-export type GetEngagementSummaryErrors = {
+export type QueryEngagementSummaryErrors = {
     /**
      * Invalid request.
      */
@@ -3225,16 +3227,16 @@ export type GetEngagementSummaryErrors = {
     503: ErrorEnvelope;
 };
 
-export type GetEngagementSummaryError = GetEngagementSummaryErrors[keyof GetEngagementSummaryErrors];
+export type QueryEngagementSummaryError = QueryEngagementSummaryErrors[keyof QueryEngagementSummaryErrors];
 
-export type GetEngagementSummaryResponses = {
+export type QueryEngagementSummaryResponses = {
     /**
      * Names seen on the phone, its open Tasks, and the Tasks closed in the last 24 hours.
      */
     200: PhoneSummary;
 };
 
-export type GetEngagementSummaryResponse = GetEngagementSummaryResponses[keyof GetEngagementSummaryResponses];
+export type QueryEngagementSummaryResponse = QueryEngagementSummaryResponses[keyof QueryEngagementSummaryResponses];
 
 export type IngestAiInteractionData = {
     body: AiInteractionIngestRequest;

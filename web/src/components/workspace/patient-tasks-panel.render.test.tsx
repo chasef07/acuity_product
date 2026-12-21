@@ -599,7 +599,8 @@ test("a completion that failed or conflicted re-reads the summary, so no stale r
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
     if (url === "/api/auth/token") return Response.json({ token: "synthetic-token" })
-    assert.match(url, /\/v1\/engagements\/%2B15551234567\/summary\?/)
+    assert.match(url, /\/v1\/engagements\/summary\/query$/)
+    assert.equal((await (input as Request).json()).phone, "+15551234567")
     reads += 1
     return Response.json({
       phone: "+15551234567", displayName: "", names: [], openTasks, openTaskCount: openTasks.length, closedToday: [],
