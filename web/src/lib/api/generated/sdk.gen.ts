@@ -24,6 +24,9 @@ export const getReadiness = <ThrowOnError extends boolean = false>(options?: Opt
 
 /**
  * Answer only whether a verified email may create a sign-in.
+ *
+ * Called only by the web server. When the portal-api names an allowed caller service account, the request must carry that account's Google-signed ID token as a bearer credential.
+ *
  */
 export const inspectSignUpEligibility = <ThrowOnError extends boolean = false>(options: Options<InspectSignUpEligibilityData, ThrowOnError>): RequestResult<InspectSignUpEligibilityResponses, InspectSignUpEligibilityErrors, ThrowOnError> => (options.client ?? client).post<InspectSignUpEligibilityResponses, InspectSignUpEligibilityErrors, ThrowOnError>({
     url: '/v1/access/sign-up-eligibility',

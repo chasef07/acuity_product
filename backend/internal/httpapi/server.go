@@ -72,6 +72,7 @@ type PortalDependencies struct {
 	Work                 *work.Module
 	Workspace            *workspace.Module
 	ServiceAuthenticator ServiceAuthenticator
+	SignUpCallers        *SignUpEligibilityAuthorizer
 }
 
 type RealtimeDependencies struct {
@@ -95,6 +96,7 @@ type Server struct {
 	work               *work.Module
 	workspace          *workspace.Module
 	serviceAuth        ServiceAuthenticator
+	signUpCallers      *SignUpEligibilityAuthorizer
 	observer           observability.Observer
 	analyticsActive    atomic.Int32
 }
@@ -111,6 +113,7 @@ type serverDependencies struct {
 	work               *work.Module
 	workspace          *workspace.Module
 	serviceAuth        ServiceAuthenticator
+	signUpCallers      *SignUpEligibilityAuthorizer
 }
 
 func NewPortal(
@@ -139,6 +142,7 @@ func NewPortal(
 		work:               dependencies.Work,
 		workspace:          dependencies.Workspace,
 		serviceAuth:        dependencies.ServiceAuthenticator,
+		signUpCallers:      dependencies.SignUpCallers,
 	})
 }
 
@@ -205,6 +209,7 @@ func newServer(
 		work:               dependencies.work,
 		workspace:          dependencies.workspace,
 		serviceAuth:        dependencies.serviceAuth,
+		signUpCallers:      dependencies.signUpCallers,
 		observer:           config.Observer,
 	}
 	generated := api.HandlerWithOptions(server, api.StdHTTPServerOptions{

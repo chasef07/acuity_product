@@ -40,6 +40,11 @@ type Config struct {
 	HumanCalling          HumanCallingConfig
 	Messaging             MessagingConfig
 	Middleware            MiddlewareConfig
+	SignUpEligibility     SignUpEligibilityConfig
+}
+
+type SignUpEligibilityConfig struct {
+	AllowedServiceAccount string
 }
 
 type MiddlewareConfig struct {
@@ -191,6 +196,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		if (config.Middleware.BaseURL == "") != (config.Middleware.APISecret == "") {
 			return Config{}, fmt.Errorf("MIDDLEWARE_BASE_URL and MIDDLEWARE_API_SECRET must be set together")
 		}
+		if config.SignUpEligibility, err = loadSignUpEligibilityConfig(getenv); err != nil {
+			return Config{}, err
+		}
 	}
 	if role == RolePortalAPI || role == RoleWorker {
 		if err := loadTelnyxCommandConfig(getenv, &config.HumanCalling); err != nil {
@@ -255,6 +263,18 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("PROVISIONING_INPUT and PROVISIONING_OUTPUT must be set together")
 	}
 	return config, nil
+}
+
+func loadSignUpEligibilityConfig(getenv func(string) string) (SignUpEligibilityConfig, error) {
+	serviceAccount := strings.TrimSpace(getenv("SIGN_UP_ELIGIBILITY_ALLOWED_SERVICE_ACCOUNT"))
+	if serviceAccount == "" {
+		return SignUpEligibilityConfig{}, nil
+	}
+	local, domain, found := strings.Cut(serviceAccount, "@")
+	if !found || local == "" || strings.ContainsAny(serviceAccount, " ,") || !strings.HasSuffix(domain, ".gserviceaccount.com") {
+		return SignUpEligibilityConfig{}, fmt.Errorf("SIGN_UP_ELIGIBILITY_ALLOWED_SERVICE_ACCOUNT must be a Google service account email")
+	}
+	return SignUpEligibilityConfig{AllowedServiceAccount: serviceAccount}, nil
 }
 
 func loadHandoffConfig(getenv func(string) string) (HumanCallingConfig, error) {

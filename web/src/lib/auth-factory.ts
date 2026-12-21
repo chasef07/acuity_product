@@ -5,6 +5,7 @@ import { Pool } from "pg"
 import { createUserEligibilityGate } from "@/lib/auth-eligibility"
 import { portalAuthenticationConfiguration } from "@/lib/auth-providers"
 import { authRateLimitOptions } from "@/lib/auth-rate-limit"
+import { createGoogleIdentityTokenSource } from "@/lib/google-identity-token"
 import { positiveInteger, required } from "@/lib/server-env"
 
 export function createAuth() {
@@ -31,7 +32,10 @@ export function createAuth() {
     databaseHooks: {
       user: {
         create: {
-          before: createUserEligibilityGate({ portalAPIURL }),
+          before: createUserEligibilityGate({
+            portalAPIURL,
+            identityToken: createGoogleIdentityTokenSource({ audience }),
+          }),
         },
       },
     },

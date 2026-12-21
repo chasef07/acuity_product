@@ -300,6 +300,13 @@ func runAuthorizedHTTP(
 		if err != nil {
 			return err
 		}
+		signUpCallers := httpapi.NewSignUpEligibilityAuthorizer(
+			config.APIAudience,
+			config.SignUpEligibility.AllowedServiceAccount,
+		)
+		if !signUpCallers.Enforced() {
+			slog.Warn("sign_up_eligibility_caller_enforcement_off")
+		}
 		handler, err = httpapi.NewPortal(httpapi.Config{
 			AllowedOrigins: config.BrowserOrigins,
 			AcquireTimeout: config.AcquireTimeout,
@@ -316,6 +323,7 @@ func runAuthorizedHTTP(
 			Knowledge:            knowledgeModule,
 			InsuranceRevisions:   insuranceRevisions,
 			ServiceAuthenticator: serviceAuth,
+			SignUpCallers:        signUpCallers,
 		})
 		if err != nil {
 			return err

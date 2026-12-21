@@ -2142,6 +2142,10 @@ export type InspectSignUpEligibilityErrors = {
      */
     400: ErrorEnvelope;
     /**
+     * Missing or invalid credential.
+     */
+    401: ErrorEnvelope;
+    /**
      * Current identity lacks the requested authority.
      */
     403: ErrorEnvelope;

@@ -38,6 +38,10 @@ paths:
     post:
       operationId: inspectSignUpEligibility
       summary: Answer only whether a verified email may create a sign-in.
+      description: >
+        Called only by the web server. When the portal-api names an allowed
+        caller service account, the request must carry that account's
+        Google-signed ID token as a bearer credential.
       security: []
       requestBody:
         required: true
@@ -50,6 +54,8 @@ paths:
           description: The verified-email sign-up is eligible.
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Denied"
         "503":

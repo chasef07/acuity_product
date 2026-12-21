@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 
 import { getAuth } from "@/lib/auth"
 import { isSignUpEligible } from "@/lib/auth-eligibility"
+import { createGoogleIdentityTokenSource } from "@/lib/google-identity-token"
 import { required } from "@/lib/server-env"
 
 type TestCookie = {
@@ -43,6 +44,9 @@ export async function createTestSession(email: string, name: string) {
     const eligible = await isSignUpEligible({
       email: normalizedEmail,
       portalAPIURL: required("PORTAL_API_INTERNAL_URL"),
+      identityToken: createGoogleIdentityTokenSource({
+        audience: required("PORTAL_API_AUDIENCE"),
+      }),
     })
     if (!eligible) {
       throw new Error("test session identity is not provisioned")

@@ -110,6 +110,21 @@ func TestLoadConfigKeepsRuntimeRolesAndDatabasePoolsExplicit(t *testing.T) {
 		loaded.Middleware != (MiddlewareConfig{BaseURL: "https://middleware.example", APISecret: "synthetic-middleware-secret"}) {
 		t.Fatalf("middleware config = %#v, %v", loaded.Middleware, err)
 	}
+	if config.SignUpEligibility != (SignUpEligibilityConfig{}) {
+		t.Fatalf("unset sign-up eligibility config = %#v", config.SignUpEligibility)
+	}
+	withSignUpCaller := clone(base)
+	for _, malformed := range []string{"web-runtime", "web-runtime@example.test", "@synthetic-project.iam.gserviceaccount.com", "a@synthetic-project.iam.gserviceaccount.com,b@synthetic-project.iam.gserviceaccount.com"} {
+		withSignUpCaller["SIGN_UP_ELIGIBILITY_ALLOWED_SERVICE_ACCOUNT"] = malformed
+		if _, err := LoadConfig(func(name string) string { return withSignUpCaller[name] }); err == nil {
+			t.Fatalf("malformed sign-up caller %q loaded", malformed)
+		}
+	}
+	withSignUpCaller["SIGN_UP_ELIGIBILITY_ALLOWED_SERVICE_ACCOUNT"] = " web-runtime@synthetic-project.iam.gserviceaccount.com "
+	if loaded, err := LoadConfig(func(name string) string { return withSignUpCaller[name] }); err != nil ||
+		loaded.SignUpEligibility.AllowedServiceAccount != "web-runtime@synthetic-project.iam.gserviceaccount.com" {
+		t.Fatalf("sign-up eligibility config = %#v, %v", loaded.SignUpEligibility, err)
+	}
 	for _, role := range []Role{
 		RolePortalAPI,
 		RoleProviderIngress,

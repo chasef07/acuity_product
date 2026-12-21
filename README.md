@@ -288,6 +288,14 @@ own credential for `POST /v1/agent/insurance/read` is
 `ABITA_EYE_GROUP_MIDDLEWARE_SERVICE_PRACTICE_ID`; set all three or none. Until
 they are set, that read answers 401.
 
+`POST /v1/access/sign-up-eligibility` is called only by the web server. On
+Cloud Run the web server sends a Google-signed ID token for its runtime
+service account with audience `PORTAL_API_AUDIENCE`. Set
+`SIGN_UP_ELIGIBILITY_ALLOWED_SERVICE_ACCOUNT` on `portal-api` to that service
+account's email to require the token; any other caller then gets 401. While it
+is unset the endpoint stays open and each call logs
+`sign_up_eligibility_caller` with whether a Google-signed token was present.
+
 Operators export, set up, and update a Practice's insurance list with
 `backend/cmd/insurance-import`. Set `INSURANCE_IMPORT_DATABASE_URL` to an
 authorized database connection for `--export` and `--apply`; `--apply` also
