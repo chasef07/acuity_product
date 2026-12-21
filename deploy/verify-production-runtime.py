@@ -7,6 +7,9 @@ import subprocess
 import sys
 
 
+REQUIRED_FORBIDDEN_ENVIRONMENT = ("AUTH_ALLOW_TEST_SESSION",)
+
+
 def integer(value):
     if type(value) is int or (type(value) is float and value.is_integer()):
         return int(value)
@@ -33,6 +36,14 @@ def load_contract(path):
     runtimes = field(contract, "runtimes")
     if not isinstance(runtimes, list) or not runtimes:
         raise ValueError("production runtime contract must define runtimes")
+    forbidden = field(contract, "forbiddenEnvironment")
+    if (not isinstance(forbidden, list)
+            or not all(isinstance(name, str) and name for name in forbidden)
+            or len(set(forbidden)) != len(forbidden)):
+        raise ValueError("production runtime contract must define unique forbiddenEnvironment names")
+    for name in REQUIRED_FORBIDDEN_ENVIRONMENT:
+        if name not in forbidden:
+            raise ValueError(f"production runtime contract must forbid {name}")
     names = set()
     for runtime in runtimes:
         name = field(runtime, "name")
@@ -79,13 +90,36 @@ def pool_value(live, environment_name):
     return None
 
 
+def environment_names(live):
+    containers = field(template_spec(live), "containers")
+    names = set()
+    for container in containers if isinstance(containers, list) else []:
+        environment = field(container, "env")
+        for entry in environment if isinstance(environment, list) else []:
+            name = field(entry, "name")
+            if isinstance(name, str):
+                names.add(name)
+    return names
+
+
+def assert_forbidden_environment_unset(name, forbidden, live):
+    present = sorted(environment_names(live).intersection(forbidden))
+    if present:
+        raise ValueError(
+            f"{name} runtime contract drift: production must not set {', '.join(present)}"
+        )
+
+
 def verify(contract, project, region):
+    forbidden = set(REQUIRED_FORBIDDEN_ENVIRONMENT).union(
+        field(contract, "forbiddenEnvironment") or ())
     for runtime in contract["runtimes"]:
         name = f"acuity-{runtime['name']}"
         kind = "services" if runtime["kind"] == "service" else "worker-pools"
         live = describe(kind, name, project, region)
         if field(live, "metadata", "name") != name:
             raise ValueError(f"{name} did not resolve exactly")
+        assert_forbidden_environment_unset(name, forbidden, live)
         if runtime["kind"] == "service":
             scaling = first(field(live, "spec", "scaling"), field(live, "scaling"), {})
             values = {

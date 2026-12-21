@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -19,6 +20,7 @@ type productionContract struct {
 	Migration                   migrationCapacity `json:"migration"`
 	OperatorHeadroom            int               `json:"operatorHeadroom"`
 	RequiredDatabaseConnections int               `json:"requiredDatabaseConnections"`
+	ForbiddenEnvironment        []string          `json:"forbiddenEnvironment"`
 	Runtimes                    []runtimeCapacity `json:"runtimes"`
 }
 
@@ -87,6 +89,9 @@ func TestProductionRuntimeContractIsLeanAuditableAndKeepsCallingWarm(t *testing.
 		t.Fatalf("decode production runtime contract: %v", err)
 	}
 
+	if !slices.Contains(contract.ForbiddenEnvironment, "AUTH_ALLOW_TEST_SESSION") {
+		t.Errorf("forbidden environment = %v, want AUTH_ALLOW_TEST_SESSION", contract.ForbiddenEnvironment)
+	}
 	if contract.Region != "us-east1" {
 		t.Errorf("production region = %q, want us-east1", contract.Region)
 	}

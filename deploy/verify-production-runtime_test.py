@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import unittest
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 
 spec = importlib.util.spec_from_file_location(
@@ -114,6 +114,59 @@ class RuntimeVerificationTests(unittest.TestCase):
                 verifier.assert_value("acuity-web", "poolMaximum", 1, value)
         for value in (0, 0.0, "0"):
             verifier.assert_value("acuity-worker", "concurrency", 0, value)
+
+    def test_contract_forbids_test_sessions(self):
+        self.assertIn("AUTH_ALLOW_TEST_SESSION", self.contract["forbiddenEnvironment"])
+        source = Path(__file__).with_name("production-runtime-contract.json")
+        original = json.loads(source.read_text(encoding="utf-8"))
+        for forbidden, error in (
+            (None, "unique forbiddenEnvironment names"),
+            ("AUTH_ALLOW_TEST_SESSION", "unique forbiddenEnvironment names"),
+            ([""], "unique forbiddenEnvironment names"),
+            (["AUTH_ALLOW_TEST_SESSION", "AUTH_ALLOW_TEST_SESSION"], "unique forbiddenEnvironment names"),
+            ([], "must forbid AUTH_ALLOW_TEST_SESSION"),
+            (["SOME_OTHER_FLAG"], "must forbid AUTH_ALLOW_TEST_SESSION"),
+        ):
+            contract = copy.deepcopy(original)
+            if forbidden is None:
+                del contract["forbiddenEnvironment"]
+            else:
+                contract["forbiddenEnvironment"] = forbidden
+            with self.subTest(forbidden=forbidden), \
+                    patch("builtins.open", mock_open(read_data=json.dumps(contract))), \
+                    self.assertRaisesRegex(ValueError, error):
+                verifier.load_contract("synthetic-contract.json")
+
+    def test_test_session_flag_in_production_fails_closed(self):
+        for name, fixture in (("web", self.web), ("worker", self.worker)):
+            for entry in (
+                {"name": "AUTH_ALLOW_TEST_SESSION", "value": "true"},
+                {"name": "AUTH_ALLOW_TEST_SESSION", "value": "false"},
+                {"name": "AUTH_ALLOW_TEST_SESSION", "value": ""},
+                {"name": "AUTH_ALLOW_TEST_SESSION",
+                 "valueFrom": {"secretKeyRef": {"name": "synthetic-secret", "key": "latest"}}},
+            ):
+                for container in (0, 1):
+                    live = copy.deepcopy(fixture)
+                    spec = live["spec"]["template"]["spec"]
+                    if container == 1:
+                        spec["containers"].append({"env": []})
+                    spec["containers"][container]["env"].append(entry)
+                    with self.subTest(name=name, entry=entry, container=container), \
+                            self.assertRaisesRegex(
+                                ValueError,
+                                f"acuity-{name} runtime contract drift: "
+                                "production must not set AUTH_ALLOW_TEST_SESSION"):
+                        self.verify(name, live)
+
+    def test_test_session_flag_is_forbidden_without_contract_list(self):
+        live = copy.deepcopy(self.web)
+        live["spec"]["template"]["spec"]["containers"][0]["env"].append(
+            {"name": "AUTH_ALLOW_TEST_SESSION", "value": "true"})
+        runtime = next(runtime for runtime in self.contract["runtimes"] if runtime["name"] == "web")
+        with patch.object(verifier, "describe", return_value=live), \
+                self.assertRaisesRegex(ValueError, "must not set AUTH_ALLOW_TEST_SESSION"):
+            verifier.verify({"runtimes": [runtime]}, "synthetic-project", "us-east1")
 
     def test_failed_and_malformed_cloud_response_fail_closed(self):
         with patch.object(verifier.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "gcloud")):

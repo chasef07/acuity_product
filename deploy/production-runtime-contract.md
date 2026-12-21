@@ -170,7 +170,9 @@ promoted and its smoke checks pass. It compares each request service's
 minimum, maximum, concurrency, and application pool plus the worker pool's
 fixed instance count, concurrency, and application pool against
 `production-runtime-contract.json`. Any missing or different value keeps the
-release incomplete.
+release incomplete. The same readback fails if any runtime container sets a
+name listed in `forbiddenEnvironment`, which always includes
+`AUTH_ALLOW_TEST_SESSION`, whatever its value.
 
 Messaging adds one shared private Cloud Storage volume mounted at
 `MESSAGING_ATTACHMENT_DIRECTORY` by `portal-api`, `provider-ingress`, and

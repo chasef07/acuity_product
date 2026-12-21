@@ -31,6 +31,7 @@
   },
   "operatorHeadroom": 3,
   "requiredDatabaseConnections": 38,
+  "forbiddenEnvironment": ["AUTH_ALLOW_TEST_SESSION"],
   "runtimes": [
     {
       "name": "web",
