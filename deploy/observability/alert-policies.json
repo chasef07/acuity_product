@@ -601,5 +601,32 @@
         }
       }
     ]
+  },
+  {
+    "displayName": "Acuity portal - Cloud SQL connection failures",
+    "combiner": "OR",
+    "enabled": true,
+    "userLabels": {
+      "acuity_contract": "call_center_v1",
+      "acuity_policy": "cloud_sql_connection"
+    },
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "A Cloud Run service could not connect to the acuity-production Cloud SQL instance. Check the instance state, recent maintenance or resizing, and the Cloud Run service health-check logs before restarting anything."
+    },
+    "alertStrategy": {
+      "autoClose": "1800s",
+      "notificationRateLimit": {
+        "period": "300s"
+      }
+    },
+    "conditions": [
+      {
+        "displayName": "Cloud SQL connection failed",
+        "conditionMatchedLog": {
+          "filter": "resource.type=\"cloud_run_revision\" AND textPayload:\"Cloud SQL connection failed\" AND textPayload:\"us-east1:acuity-production\""
+        }
+      }
+    ]
   }
 ]

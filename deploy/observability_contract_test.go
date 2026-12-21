@@ -52,13 +52,23 @@ type documentation struct {
 }
 
 type alertStrategy struct {
-	AutoClose string `json:"autoClose"`
+	AutoClose             string                `json:"autoClose"`
+	NotificationRateLimit notificationRateLimit `json:"notificationRateLimit"`
+}
+
+type notificationRateLimit struct {
+	Period string `json:"period"`
 }
 
 type alertCondition struct {
-	Name               string          `json:"name"`
-	DisplayName        string          `json:"displayName"`
-	ConditionThreshold metricThreshold `json:"conditionThreshold"`
+	Name                string          `json:"name"`
+	DisplayName         string          `json:"displayName"`
+	ConditionThreshold  metricThreshold `json:"conditionThreshold"`
+	ConditionMatchedLog *matchedLog     `json:"conditionMatchedLog"`
+}
+
+type matchedLog struct {
+	Filter string `json:"filter"`
 }
 
 type metricThreshold struct {
@@ -198,6 +208,7 @@ func TestCallCenterAlertPoliciesMatchInitialOperatingThresholds(t *testing.T) {
 	seenPolicies := make(map[string]bool, len(policies))
 	seenPolicyKeys := make(map[string]bool, len(policies))
 	seenConditions := make(map[string]bool, len(expected))
+	matchedLogConditions := 0
 	metricTypePattern := regexp.MustCompile(
 		`metric\.type="logging\.googleapis\.com/user/([a-z0-9_]+)"`,
 	)
@@ -233,6 +244,17 @@ func TestCallCenterAlertPoliciesMatchInitialOperatingThresholds(t *testing.T) {
 				t.Errorf("condition name is provider-assigned, empty, or duplicate: %q", condition.DisplayName)
 			}
 			seenConditions[condition.DisplayName] = true
+			if condition.ConditionMatchedLog != nil {
+				matchedLogConditions++
+				filter := condition.ConditionMatchedLog.Filter
+				if condition.DisplayName != "Cloud SQL connection failed" ||
+					!strings.Contains(filter, `resource.type="cloud_run_revision"`) ||
+					!strings.Contains(filter, `textPayload:"Cloud SQL connection failed"`) ||
+					policy.AlertStrategy.NotificationRateLimit.Period == "" {
+					t.Errorf("%s has an unbounded or rate-unlimited log match", condition.DisplayName)
+				}
+				continue
+			}
 			want, ok := expected[condition.DisplayName]
 			if !ok {
 				t.Errorf("unexpected alert condition %q", condition.DisplayName)
@@ -291,8 +313,8 @@ func TestCallCenterAlertPoliciesMatchInitialOperatingThresholds(t *testing.T) {
 			}
 		}
 	}
-	if len(seenConditions) != len(expected) {
-		t.Errorf("alert condition count = %d, want %d", len(seenConditions), len(expected))
+	if len(seenConditions)-matchedLogConditions != len(expected) || matchedLogConditions != 1 {
+		t.Errorf("alert condition count = %d, want %d metric and 1 log match", len(seenConditions), len(expected))
 	}
 
 }
