@@ -628,5 +628,135 @@
         }
       }
     ]
+  },
+  {
+    "displayName": "Acuity portal - readiness probe failures",
+    "combiner": "OR",
+    "enabled": true,
+    "userLabels": {
+      "acuity_contract": "call_center_v1",
+      "acuity_policy": "cloud_run_readiness"
+    },
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "A Cloud Run instance of acuity-portal-api, acuity-realtime or acuity-provider-ingress failed its /health/ready probe three times in a row and was marked unhealthy. The usual cause is a lost dependency such as Cloud SQL during maintenance. Check the instance state and the Cloud SQL connection alert before restarting anything."
+    },
+    "alertStrategy": {
+      "autoClose": "1800s",
+      "notificationRateLimit": {
+        "period": "300s"
+      }
+    },
+    "conditions": [
+      {
+        "displayName": "Readiness probe failed three times",
+        "conditionMatchedLog": {
+          "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=(\"acuity-portal-api\" OR \"acuity-realtime\" OR \"acuity-provider-ingress\") AND textPayload:\"READINESS HTTP probe failed 3 times consecutively\""
+        }
+      }
+    ]
+  },
+  {
+    "displayName": "Acuity portal - Cloud SQL resources",
+    "combiner": "OR",
+    "enabled": true,
+    "userLabels": {
+      "acuity_contract": "call_center_v1",
+      "acuity_policy": "cloud_sql_resources"
+    },
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "The acuity-production Cloud SQL instance is running hot. CPU and connection counts are initial thresholds from a 30-day baseline (CPU mean 10 percent and max 50 percent, at most 31 backends). Disk has automatic growth enabled, so a disk alert means growth is not keeping up. Check slow queries and connection counts before resizing."
+    },
+    "alertStrategy": {
+      "autoClose": "1800s"
+    },
+    "conditions": [
+      {
+        "displayName": "Cloud SQL CPU above 80 percent for 15 minutes",
+        "conditionThreshold": {
+          "filter": "metric.type=\"cloudsql.googleapis.com/database/cpu/utilization\" AND resource.type=\"cloudsql_database\"AND resource.label.database_id=\"acuity-health-prod:acuity-production\"",
+          "aggregations": [
+            {
+              "alignmentPeriod": "300s",
+              "perSeriesAligner": "ALIGN_MEAN",
+              "crossSeriesReducer": "REDUCE_MAX"
+            }
+          ],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 0.8,
+          "duration": "900s"
+        }
+      },
+      {
+        "displayName": "Cloud SQL disk above 85 percent for 10 minutes",
+        "conditionThreshold": {
+          "filter": "metric.type=\"cloudsql.googleapis.com/database/disk/utilization\" AND resource.type=\"cloudsql_database\"AND resource.label.database_id=\"acuity-health-prod:acuity-production\"",
+          "aggregations": [
+            {
+              "alignmentPeriod": "300s",
+              "perSeriesAligner": "ALIGN_MEAN",
+              "crossSeriesReducer": "REDUCE_MAX"
+            }
+          ],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 0.85,
+          "duration": "600s"
+        }
+      },
+      {
+        "displayName": "Cloud SQL backends above 80 for five minutes",
+        "conditionThreshold": {
+          "filter": "metric.type=\"cloudsql.googleapis.com/database/postgresql/num_backends\" AND resource.type=\"cloudsql_database\"AND resource.label.database_id=\"acuity-health-prod:acuity-production\"",
+          "aggregations": [
+            {
+              "alignmentPeriod": "300s",
+              "perSeriesAligner": "ALIGN_MEAN",
+              "crossSeriesReducer": "REDUCE_SUM"
+            }
+          ],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 80,
+          "duration": "300s"
+        }
+      }
+    ]
+  },
+  {
+    "displayName": "Acuity web - uptime",
+    "combiner": "OR",
+    "enabled": true,
+    "userLabels": {
+      "acuity_contract": "call_center_v1",
+      "acuity_policy": "acuity_web_uptime"
+    },
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "The acuityhealth.io home page failed its uptime check from more than one region. Check the acuity-web Cloud Run service and its latest revision. The check is defined in uptime-checks.json."
+    },
+    "alertStrategy": {
+      "autoClose": "1800s"
+    },
+    "conditions": [
+      {
+        "displayName": "acuity-web home page failing in more than one region",
+        "conditionThreshold": {
+          "filter": "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND resource.type=\"uptime_url\" AND resource.label.host=\"acuityhealth.io\"",
+          "aggregations": [
+            {
+              "alignmentPeriod": "300s",
+              "perSeriesAligner": "ALIGN_NEXT_OLDER",
+              "crossSeriesReducer": "REDUCE_COUNT_FALSE",
+              "groupByFields": [
+                "resource.label.host"
+              ]
+            }
+          ],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 1,
+          "duration": "0s"
+        }
+      }
+    ]
   }
 ]

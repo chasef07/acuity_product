@@ -97,6 +97,14 @@ type expectedMetric struct {
 	valueType      string
 }
 
+type expectedPlatformAlert struct {
+	metric        string
+	resourceType  string
+	resourceLabel string
+	threshold     float64
+	duration      string
+}
+
 type expectedAlert struct {
 	metric    string
 	threshold float64
@@ -209,6 +217,7 @@ func TestCallCenterAlertPoliciesMatchInitialOperatingThresholds(t *testing.T) {
 	seenPolicyKeys := make(map[string]bool, len(policies))
 	seenConditions := make(map[string]bool, len(expected))
 	matchedLogConditions := 0
+	platformConditions := 0
 	metricTypePattern := regexp.MustCompile(
 		`metric\.type="logging\.googleapis\.com/user/([a-z0-9_]+)"`,
 	)
@@ -247,11 +256,47 @@ func TestCallCenterAlertPoliciesMatchInitialOperatingThresholds(t *testing.T) {
 			if condition.ConditionMatchedLog != nil {
 				matchedLogConditions++
 				filter := condition.ConditionMatchedLog.Filter
-				if condition.DisplayName != "Cloud SQL connection failed" ||
+				required, known := expectedLogMatches[condition.DisplayName]
+				if !known ||
 					!strings.Contains(filter, `resource.type="cloud_run_revision"`) ||
-					!strings.Contains(filter, `textPayload:"Cloud SQL connection failed"`) ||
+					!strings.Contains(filter, required) ||
 					policy.AlertStrategy.NotificationRateLimit.Period == "" {
 					t.Errorf("%s has an unbounded or rate-unlimited log match", condition.DisplayName)
+				}
+				continue
+			}
+			if platform, ok := expectedPlatformAlerts[condition.DisplayName]; ok {
+				platformConditions++
+				threshold := condition.ConditionThreshold
+				if !strings.Contains(threshold.Filter, `metric.type="`+platform.metric+`"`) ||
+					!strings.Contains(threshold.Filter, `resource.type="`+platform.resourceType+`"`) ||
+					!strings.Contains(threshold.Filter, platform.resourceLabel) {
+					t.Errorf("%s filter does not select its fixed platform metric: %s", condition.DisplayName, threshold.Filter)
+				}
+				if threshold.Comparison != "COMPARISON_GT" ||
+					threshold.ThresholdValue != platform.threshold ||
+					threshold.Duration != platform.duration {
+					t.Errorf(
+						"%s threshold = %s %v for %s, want GT %v for %s",
+						condition.DisplayName,
+						threshold.Comparison,
+						threshold.ThresholdValue,
+						threshold.Duration,
+						platform.threshold,
+						platform.duration,
+					)
+				}
+				assertDurationMultipleOfMinute(t, condition.DisplayName, threshold.Duration, true)
+				if len(threshold.Aggregations) != 1 || threshold.Aggregations[0].PerSeriesAligner == "" {
+					t.Errorf("%s omits its aggregation", condition.DisplayName)
+				}
+				for _, aggregation := range threshold.Aggregations {
+					assertDurationMultipleOfMinute(
+						t,
+						condition.DisplayName+" alignment",
+						aggregation.AlignmentPeriod,
+						false,
+					)
 				}
 				continue
 			}
@@ -313,10 +358,41 @@ func TestCallCenterAlertPoliciesMatchInitialOperatingThresholds(t *testing.T) {
 			}
 		}
 	}
-	if len(seenConditions)-matchedLogConditions != len(expected) || matchedLogConditions != 1 {
-		t.Errorf("alert condition count = %d, want %d metric and 1 log match", len(seenConditions), len(expected))
+	if len(seenConditions)-matchedLogConditions-platformConditions != len(expected) ||
+		matchedLogConditions != len(expectedLogMatches) ||
+		platformConditions != len(expectedPlatformAlerts) {
+		t.Errorf(
+			"alert condition count = %d, want %d custom metric, %d log match and %d platform metric",
+			len(seenConditions),
+			len(expected),
+			len(expectedLogMatches),
+			len(expectedPlatformAlerts),
+		)
 	}
+}
 
+var expectedLogMatches = map[string]string{
+	"Cloud SQL connection failed":        `textPayload:"Cloud SQL connection failed"`,
+	"Readiness probe failed three times": `textPayload:"READINESS HTTP probe failed 3 times consecutively"`,
+}
+
+var expectedPlatformAlerts = map[string]expectedPlatformAlert{
+	"Cloud SQL CPU above 80 percent for 15 minutes": {
+		"cloudsql.googleapis.com/database/cpu/utilization", "cloudsql_database",
+		`database_id="acuity-health-prod:acuity-production"`, 0.8, "900s",
+	},
+	"Cloud SQL disk above 85 percent for 10 minutes": {
+		"cloudsql.googleapis.com/database/disk/utilization", "cloudsql_database",
+		`database_id="acuity-health-prod:acuity-production"`, 0.85, "600s",
+	},
+	"Cloud SQL backends above 80 for five minutes": {
+		"cloudsql.googleapis.com/database/postgresql/num_backends", "cloudsql_database",
+		`database_id="acuity-health-prod:acuity-production"`, 80, "300s",
+	},
+	"acuity-web home page failing in more than one region": {
+		"monitoring.googleapis.com/uptime_check/check_passed", "uptime_url",
+		`resource.label.host="acuityhealth.io"`, 1, "0s",
+	},
 }
 
 func expectedLogMetrics() map[string]expectedMetric {

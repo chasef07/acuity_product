@@ -34,7 +34,14 @@ const metrics = JSON.parse(
 const policies = JSON.parse(
   readFileSync(join(directory, "alert-policies.json"), "utf8"),
 )
-if (!Array.isArray(metrics) || !Array.isArray(policies)) {
+const uptimeChecks = JSON.parse(
+  readFileSync(join(directory, "uptime-checks.json"), "utf8"),
+)
+if (
+  !Array.isArray(metrics) ||
+  !Array.isArray(policies) ||
+  !Array.isArray(uptimeChecks)
+) {
   throw new Error("observability definitions must be arrays")
 }
 
@@ -131,6 +138,24 @@ if (!Array.isArray(existingPolicies)) {
   throw new Error("Google Cloud returned an invalid alert policy list")
 }
 
+const existingUptimeJSON = metricsOnly ? "[]" : run(
+  [
+    "monitoring",
+    "uptime",
+    "list-configs",
+    "--format=json",
+    "--project",
+    project,
+  ],
+  apply,
+)
+const existingUptimeChecks = apply && !metricsOnly
+  ? JSON.parse(existingUptimeJSON)
+  : []
+if (!Array.isArray(existingUptimeChecks)) {
+  throw new Error("Google Cloud returned an invalid uptime check list")
+}
+
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "acuity-observability-"))
 try {
   for (const metric of metrics) {
@@ -224,6 +249,45 @@ try {
       project,
       "--quiet",
     ])
+  }
+
+  for (const check of metricsOnly ? [] : uptimeChecks) {
+    const settings = [
+      "--protocol=https",
+      `--path=${check.path}`,
+      `--period=${check.periodMinutes}`,
+      `--timeout=${check.timeoutSeconds}`,
+      `--regions=${check.regions.join(",")}`,
+      "--status-codes=200",
+      "--validate-ssl=true",
+      "--project",
+      project,
+      "--quiet",
+    ]
+    const createArgs = [
+      "monitoring",
+      "uptime",
+      "create",
+      check.displayName,
+      "--resource-type=uptime-url",
+      `--resource-labels=host=${check.host},project_id=${project}`,
+      ...settings,
+    ]
+    const matches = existingUptimeChecks.filter(
+      (existing) => existing.displayName === check.displayName,
+    )
+    if (matches.length > 1) {
+      throw new Error(`multiple uptime checks are named ${check.displayName}`)
+    }
+    const updateArgs = (id) => ["monitoring", "uptime", "update", id, ...settings]
+    if (!apply) {
+      run(createArgs)
+      run(updateArgs("<existing-check-id>"))
+    } else if (matches.length === 0) {
+      run(createArgs)
+    } else {
+      run(updateArgs(String(matches[0].name).split("/").at(-1)))
+    }
   }
 } finally {
   rmSync(temporaryDirectory, { recursive: true, force: true })

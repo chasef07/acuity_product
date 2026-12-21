@@ -143,6 +143,14 @@ GCP_PROJECT=your-project \
 apply still requires `MONITORING_NOTIFICATION_CHANNELS` and preserves existing
 policy and condition resource names.
 
+`uptime-checks.json` defines the public `acuity-web` uptime check. A full apply
+creates or updates it by display name, and `--metrics-only` skips it. The
+`acuity_web_uptime` policy alerts when more than one check region fails. The
+`cloud_run_readiness` policy matches the Cloud Run readiness failure log on
+`acuity-portal-api`, `acuity-realtime` and `acuity-provider-ingress`;
+`acuity-web` has no readiness probe. The `cloud_sql_resources` policy alerts on
+CPU, disk and backend connections for the production instance.
+
 Metric updates are idempotent by metric name. Policy updates resolve exactly one
 existing policy by its immutable `acuity_policy` label and fail closed if
 duplicates exist. Existing policy and condition resource names are preserved,

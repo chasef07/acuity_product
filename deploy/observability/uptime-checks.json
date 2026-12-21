@@ -1,0 +1,10 @@
+[
+  {
+    "displayName": "acuity-web home page",
+    "host": "acuityhealth.io",
+    "path": "/",
+    "periodMinutes": 5,
+    "timeoutSeconds": 10,
+    "regions": ["usa-virginia", "europe", "asia-pacific"]
+  }
+]

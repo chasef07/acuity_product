@@ -28,6 +28,21 @@ test("metrics-only dry run excludes alert policies", () => {
   assert.match(result.stdout, /'logging' 'metrics' 'create'/)
   assert.match(result.stdout, /'logging' 'metrics' 'update'/)
   assert.doesNotMatch(result.stdout, /'monitoring' 'policies'/)
+  assert.doesNotMatch(result.stdout, /'monitoring' 'uptime'/)
+})
+
+test("dry run creates or updates the checked uptime check", () => {
+  const result = spawnSync(process.execPath, [join(directory, "apply.mjs")], {
+    encoding: "utf8",
+    env: { ...process.env, GCP_PROJECT: "test-project" },
+  })
+
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(
+    result.stdout,
+    /'monitoring' 'uptime' 'create' 'acuity-web home page' '--resource-type=uptime-url' '--resource-labels=host=acuityhealth.io,project_id=test-project'/,
+  )
+  assert.match(result.stdout, /'monitoring' 'uptime' 'update' '<existing-check-id>'/)
 })
 
 for (const channel of [
