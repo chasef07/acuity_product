@@ -73,7 +73,7 @@ func TestMiddlewareInputsReachOnlyPortalAPIOrFailBeforeCloudAccess(t *testing.T)
 					)
 					if script.name == "release" {
 						assertCapturedCommand(t, commands, "run\tdeploy\tacuity-portal-api",
-							"--update-env-vars\tDATABASE_POOL_MAX=4,DATABASE_ACQUIRE_TIMEOUT_MS=1500,HUMAN_CALLING_RING_WINDOW_SECONDS=20,MIDDLEWARE_BASE_URL="+scenario.url,
+							"--update-env-vars\tDATABASE_POOL_MAX=4,DATABASE_ACQUIRE_TIMEOUT_MS=1500,HUMAN_CALLING_RING_WINDOW_SECONDS=40,MIDDLEWARE_BASE_URL="+scenario.url,
 							"--update-secrets\tMIDDLEWARE_API_SECRET="+scenario.secret+":latest",
 						)
 					}

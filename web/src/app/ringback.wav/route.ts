@@ -1,5 +1,5 @@
 const sampleRate = 8_000
-const seconds = 20
+const seconds = 40
 const toneSeconds = 2
 const bytesPerSample = 2
 const headerBytes = 44
