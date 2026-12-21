@@ -1,9 +1,9 @@
 const expectedOfficeUsers = 30
 const tokenBurstAllowancePerUser = 10
 
-export function authRateLimitOptions(allowTestSession: boolean) {
+export function authRateLimitOptions() {
   return {
-    enabled: !allowTestSession,
+    enabled: true,
     customRules: {
       "/token": {
         window: 10,

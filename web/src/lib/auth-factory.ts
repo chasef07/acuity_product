@@ -35,9 +35,7 @@ export function createAuth() {
         },
       },
     },
-    rateLimit: authRateLimitOptions(
-      process.env.AUTH_ALLOW_TEST_SESSION === "true",
-    ),
+    rateLimit: authRateLimitOptions(),
     plugins: [
       oauthPopup(),
       bearer({ requireSignature: true }),
