@@ -994,24 +994,6 @@ func (server *Server) QueryEngagementTimeline(w http.ResponseWriter, r *http.Req
 	server.engagementTimeline(w, r, identity, body)
 }
 
-func (server *Server) GetEngagementTimeline(
-	w http.ResponseWriter,
-	r *http.Request,
-	phone string,
-	params api.GetEngagementTimelineParams,
-) {
-	identity, ok := server.portalIdentity(w, r)
-	if !ok {
-		return
-	}
-	server.engagementTimeline(w, r, identity, api.EngagementTimelineQueryRequest{
-		PracticeId: params.PracticeId,
-		Phone:      phone,
-		Cursor:     params.Cursor,
-		Limit:      params.Limit,
-	})
-}
-
 func (server *Server) engagementTimeline(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -1057,22 +1039,6 @@ func (server *Server) QueryEngagementSummary(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	server.engagementSummary(w, r, identity, body)
-}
-
-func (server *Server) GetEngagementSummary(
-	w http.ResponseWriter,
-	r *http.Request,
-	phone string,
-	params api.GetEngagementSummaryParams,
-) {
-	identity, ok := server.portalIdentity(w, r)
-	if !ok {
-		return
-	}
-	server.engagementSummary(w, r, identity, api.EngagementSummaryQueryRequest{
-		PracticeId: params.PracticeId,
-		Phone:      phone,
-	})
 }
 
 func (server *Server) engagementSummary(
