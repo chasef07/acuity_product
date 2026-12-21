@@ -19,7 +19,7 @@ export type RecordingKind = "voicemail" | "call"
 export async function issueRecordingPlayback(
   kind: RecordingKind,
   callID: string,
-): Promise<PortalOutcome<string>> {
+): Promise<PortalOutcome<{ url: string; expiresAt: string }>> {
   const issuePlayback =
     kind === "voicemail" ? issueCallingVoicemailPlayback : issueCallingRecordingPlayback
   const outcome = await portalRequest((transport) =>
@@ -29,10 +29,13 @@ export async function issueRecordingPlayback(
   const playbackPath = kind === "voicemail" ? "voicemail-playback" : "recording-playback"
   return {
     ok: true,
-    data: new URL(
-      `/v1/calling/${playbackPath}/${encodeURIComponent(outcome.data.token)}`,
-      portalAPIURL(),
-    ).toString(),
+    data: {
+      url: new URL(
+        `/v1/calling/${playbackPath}/${encodeURIComponent(outcome.data.token)}`,
+        portalAPIURL(),
+      ).toString(),
+      expiresAt: outcome.data.expiresAt,
+    },
   }
 }
 

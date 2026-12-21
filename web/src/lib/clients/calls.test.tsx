@@ -28,15 +28,15 @@ const interactions = [
   { callId: "call-voicemail", type: "VOICEMAIL", occurredAt: "2026-09-01T09:00:00Z" },
 ]
 
-test("playback resolves with the capability URL for each recording kind", async (t) => {
+test("playback resolves with the capability URL and expiry for each recording kind", async (t) => {
   const backend = fakeBackend(t, () => Response.json({ token: "a/b", expiresAt: "2026-09-30T00:00:00Z" }))
   assert.deepEqual(await issueRecordingPlayback("voicemail", "call-1"), {
     ok: true,
-    data: "http://portal.test/v1/calling/voicemail-playback/a%2Fb",
+    data: { url: "http://portal.test/v1/calling/voicemail-playback/a%2Fb", expiresAt: "2026-09-30T00:00:00Z" },
   })
   assert.deepEqual(await issueRecordingPlayback("call", "call-1"), {
     ok: true,
-    data: "http://portal.test/v1/calling/recording-playback/a%2Fb",
+    data: { url: "http://portal.test/v1/calling/recording-playback/a%2Fb", expiresAt: "2026-09-30T00:00:00Z" },
   })
   assert.deepEqual(backend.requests, [
     "POST /v1/calling/calls/call-1/voicemail-playback",

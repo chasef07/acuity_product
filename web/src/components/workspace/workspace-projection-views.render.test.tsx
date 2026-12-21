@@ -1231,14 +1231,26 @@ async function playbackRefreshHarness(t: TestContext) {
   const previousAPIURL = process.env.NEXT_PUBLIC_PORTAL_API_URL
   process.env.NEXT_PUBLIC_PORTAL_API_URL = "http://portal.test"
   clearAccessToken()
-  const harness = { mints: 0, mintStatus: 200, plays: 0, seeks: [] as number[], position: 0 }
+  const harness = {
+    mints: 0,
+    mintStatus: 200,
+    plays: 0,
+    seeks: [] as number[],
+    position: 0,
+    now: Date.parse("2026-08-30T12:00:00Z"),
+    expiresAt: 0,
+    hold: undefined as Promise<void> | undefined,
+  }
+  t.mock.method(Date, "now", () => harness.now)
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
     if (url === "/api/auth/token") return Response.json({ token: "synthetic-token" })
     assert.equal(new URL(url).pathname, "/v1/calling/calls/call-1/recording-playback")
     harness.mints += 1
+    await harness.hold
+    harness.expiresAt = harness.now + 15 * 60_000
     return harness.mintStatus === 200
-      ? Response.json({ token: `synthetic-playback-${harness.mints}`, expiresAt: "2026-08-30T13:00:00Z" })
+      ? Response.json({ token: `synthetic-playback-${harness.mints}`, expiresAt: new Date(harness.expiresAt).toISOString() })
       : Response.json({ code: "UNAVAILABLE" }, { status: harness.mintStatus })
   })
   dom.window.HTMLMediaElement.prototype.play = async () => { harness.plays += 1 }
@@ -1271,8 +1283,113 @@ async function playbackRefreshHarness(t: TestContext) {
     await act(async () => [...host.querySelectorAll("button")].find((candidate) => candidate.textContent === "Play")!.click())
     await waitFor(() => audio() !== null)
   }
-  return { harness, audio, fire, failed, start }
+  const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+  return { harness, audio, fire, failed, start, settle }
 }
+
+async function playingNearExpiry(t: TestContext) {
+  const playback = await playbackRefreshHarness(t)
+  await playback.start()
+  await playback.fire("loadedmetadata")
+  await playback.fire("play")
+  playback.harness.position = 600
+  playback.harness.now = playback.harness.expiresAt - 20_000
+  return playback
+}
+
+test("a seek inside the expiry margin refreshes the token before any error and resumes", async (t) => {
+  const { harness, audio, fire, failed } = await playingNearExpiry(t)
+  const plays = harness.plays
+  await fire("seeking")
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  assert.equal(harness.mints, 2)
+  assert.equal(harness.plays, plays, "the refreshed source waits for its metadata before playing")
+  await fire("loadedmetadata")
+  assert.deepEqual(harness.seeks, [600])
+  assert.equal(harness.plays, plays + 1)
+  assert.equal(failed(), false)
+})
+
+test("waiting for data after the token expired refreshes it once", async (t) => {
+  const { harness, audio, fire, settle } = await playingNearExpiry(t)
+  harness.now = harness.expiresAt + 5_000
+  await fire("waiting")
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await settle()
+  assert.equal(harness.mints, 2)
+})
+
+test("playback events before the expiry margin keep the token until the margin is reached", async (t) => {
+  const { harness, audio, fire, settle } = await playingNearExpiry(t)
+  harness.now = harness.expiresAt - 60_000
+  await fire("seeking")
+  await fire("waiting")
+  await settle()
+  assert.equal(harness.mints, 1)
+  harness.now = harness.expiresAt - 29_000
+  await fire("seeking")
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  assert.equal(harness.mints, 2)
+})
+
+test("the seek that restores the position on a refreshed source does not refresh again", async (t) => {
+  const { harness, audio, fire, settle } = await playingNearExpiry(t)
+  const staleExpiry = harness.expiresAt
+  await fire("seeking")
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  harness.now = staleExpiry + 5_000
+  await fire("loadedmetadata")
+  await fire("seeking")
+  await fire("waiting")
+  await settle()
+  assert.equal(harness.mints, 2)
+})
+
+test("a burst of seeking and waiting events mints one refreshed token", async (t) => {
+  const { harness, audio, fire, failed, settle } = await playingNearExpiry(t)
+  let release = () => {}
+  harness.hold = new Promise((resolve) => { release = resolve })
+  await fire("seeking")
+  await settle()
+  assert.equal(harness.mints, 2, "the first event inside the margin mints before any error")
+  await fire("waiting")
+  await fire("seeking")
+  await fire("error")
+  await fire("waiting")
+  assert.equal(failed(), false, "an error from the old source while the refresh is in flight is not shown")
+  release()
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await settle()
+  assert.equal(harness.mints, 2)
+  assert.equal(failed(), false)
+})
+
+test("a proactively refreshed playback that then fails shows the error and mints nothing more", async (t) => {
+  const { harness, audio, fire, failed, settle } = await playingNearExpiry(t)
+  await fire("seeking")
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await fire("loadedmetadata")
+  await fire("error")
+  await waitFor(failed)
+  harness.now = harness.expiresAt
+  await fire("waiting")
+  await fire("error")
+  await settle()
+  assert.equal(harness.mints, 2)
+})
+
+test("a paused playback seeked inside the expiry margin is refreshed without resuming", async (t) => {
+  const { harness, audio, fire, failed } = await playingNearExpiry(t)
+  await fire("pause")
+  const plays = harness.plays
+  harness.position = 300
+  await fire("seeking")
+  await waitFor(() => audio()!.src.endsWith("/synthetic-playback-2"))
+  await fire("loadedmetadata")
+  assert.deepEqual(harness.seeks, [300])
+  assert.equal(harness.plays, plays)
+  assert.equal(failed(), false)
+})
 
 test("an expired playback token is refreshed once and resumes where it stopped", async (t) => {
   const { harness, audio, fire, failed, start } = await playbackRefreshHarness(t)

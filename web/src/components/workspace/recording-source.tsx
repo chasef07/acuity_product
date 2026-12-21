@@ -114,6 +114,8 @@ export function CallRecordingSource({ call }: { call: CallingCall }) {
   )
 }
 
+const playbackRefreshMarginMs = 30_000
+
 const recordingPresentation = {
   voicemail: {
     title: "Voicemail",
@@ -157,6 +159,8 @@ function RecordingSource({
   const playing = useRef(false)
   const refreshed = useRef(false)
   const resume = useRef<{ time: number; playing: boolean } | undefined>(undefined)
+  const expiresAt = useRef(0)
+  const minting = useRef(false)
   const presentation = recordingPresentation[kind]
   const openError = `The ${presentation.label} could not be opened.`
 
@@ -185,35 +189,55 @@ function RecordingSource({
     started.current = false
     refreshed.current = false
     resume.current = undefined
+    expiresAt.current = 0
     await onBeforePlay?.()
     const playback = await issueRecordingPlayback(kind, call.id)
     setLoading(false)
-    if (playback.ok) setAudioURL(playback.data)
+    if (playback.ok) openPlayback(playback.data)
     else if (playback.failure.kind !== "signedOut") {
       setError("Playback authorization is unavailable.")
     }
   }
 
+  function openPlayback(playback: { url: string; expiresAt: string }) {
+    expiresAt.current = Date.parse(playback.expiresAt)
+    setAudioURL(playback.url)
+  }
+
   async function refreshPlayback() {
+    minting.current = true
     const playback = await issueRecordingPlayback(kind, call.id)
-    if (playback.ok) setAudioURL(playback.data)
+    minting.current = false
+    if (playback.ok) openPlayback(playback.data)
     else {
       resume.current = undefined
       setError(openError)
     }
   }
 
+  function beginRefresh(audio: HTMLAudioElement) {
+    refreshed.current = true
+    started.current = false
+    resume.current = { time: audio.currentTime, playing: playing.current }
+    void refreshPlayback()
+  }
+
   function audioFailed() {
+    if (minting.current) return
     const audio = audioRef.current
     if (!audio || !started.current || refreshed.current) {
       resume.current = undefined
       setError(openError)
       return
     }
-    refreshed.current = true
-    started.current = false
-    resume.current = { time: audio.currentTime, playing: playing.current }
-    void refreshPlayback()
+    beginRefresh(audio)
+  }
+
+  function audioNeedsData() {
+    const audio = audioRef.current
+    if (!audio || !started.current || refreshed.current) return
+    if (Date.now() < expiresAt.current - playbackRefreshMarginMs) return
+    beginRefresh(audio)
   }
 
   function audioOpened() {
@@ -264,6 +288,8 @@ function RecordingSource({
           onLoadedMetadata={audioOpened}
           onPlay={() => { playing.current = true }}
           onPause={() => { playing.current = false }}
+          onWaiting={audioNeedsData}
+          onSeeking={audioNeedsData}
           onEnded={() => {
             playing.current = false
             onEnded?.()
