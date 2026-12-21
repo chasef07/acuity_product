@@ -351,6 +351,30 @@ func CallingChangeReported(report string) Event {
 		"offer", bounded(values["offer"], "ringing", "none"))
 }
 
+var softphoneMediaReasons = []string{
+	"no_inbound_audio", "no_outbound_audio", "ice_connectivity_lost",
+	"peer_connection_failed", "microphone", "session_description",
+	"network", "authentication", "provider", "attach_failed", "reconnect_failed",
+}
+
+func SoftphoneMediaReported(report string) Event {
+	reason, found := strings.CutPrefix(report, "reason=")
+	if !found || reason == "" {
+		return Event{}
+	}
+	return event("acuity_call_center_softphone_media",
+		"reason", bounded(reason, softphoneMediaReasons...))
+}
+
+func CallLegHungUp(role string, bridged bool, cause string) Event {
+	return event("acuity_call_center_call_leg_hangup",
+		"role", bounded(strings.ToLower(role), "caller", "staff", "destination"),
+		"bridged", bridged,
+		"cause", bounded(strings.ToLower(cause), "normal_clearing", "originator_cancel",
+			"call_rejected", "timeout", "time_limit", "user_busy", "not_found",
+			"no_answer", "unspecified", "provider_reconciled", "call_does_not_exist"))
+}
+
 func StaffAnswered(outcome StaffAnswerOutcome) Event {
 	return event("acuity_call_center_staff_answer",
 		"outcome", bounded(string(outcome),

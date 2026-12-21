@@ -35,7 +35,7 @@ func TestPreflightCachingDoesNotCacheDataOrBypassRequestAuthorization(t *testing
 		if response.Code != scenario.status || response.Header().Get("Access-Control-Max-Age") != scenario.maxAge {
 			t.Errorf("%s from %s: status=%d, preflight cache duration=%q", scenario.method, scenario.origin, response.Code, response.Header().Get("Access-Control-Max-Age"))
 		}
-		for _, header := range []string{"X-Calling-Change", "X-Calling-State-ETag", "If-None-Match"} {
+		for _, header := range []string{"X-Calling-Change", "X-Calling-Media", "X-Calling-State-ETag", "If-None-Match"} {
 			if scenario.maxAge != "" && !strings.Contains(response.Header().Get("Access-Control-Allow-Headers"), header) {
 				t.Errorf("preflight allowed headers = %q, want %s", response.Header().Get("Access-Control-Allow-Headers"), header)
 			}

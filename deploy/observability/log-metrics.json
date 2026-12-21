@@ -970,5 +970,53 @@
       "runtime_role": "EXTRACT(jsonPayload.runtime_role)",
       "revision": "EXTRACT(jsonPayload.revision)"
     }
+  },
+  {
+    "name": "acuity_call_center_softphone_media_count",
+    "description": "Count of browser softphone media failures by bounded reason, reported on the next calling-state read.",
+    "filter": "resource.type=\"cloud_run_revision\" AND jsonPayload.msg=\"call_center_metric\" AND jsonPayload.metric_contract=\"1\" AND jsonPayload.metric=\"acuity_call_center_softphone_media\"",
+    "metricDescriptor": {
+      "metricKind": "DELTA",
+      "valueType": "INT64",
+      "unit": "1",
+      "labels": [
+        { "key": "metric_contract", "valueType": "STRING" },
+        { "key": "runtime_role", "valueType": "STRING" },
+        { "key": "revision", "valueType": "STRING" },
+        { "key": "reason", "valueType": "STRING" }
+      ]
+    },
+    "labelExtractors": {
+      "metric_contract": "EXTRACT(jsonPayload.metric_contract)",
+      "runtime_role": "EXTRACT(jsonPayload.runtime_role)",
+      "revision": "EXTRACT(jsonPayload.revision)",
+      "reason": "EXTRACT(jsonPayload.reason)"
+    }
+  },
+  {
+    "name": "acuity_call_center_call_leg_hangup_count",
+    "description": "Count of provider-confirmed CallLeg hangups by role, whether the leg was bridged, and bounded Telnyx hangup cause.",
+    "filter": "resource.type=\"cloud_run_worker_pool\" AND jsonPayload.msg=\"call_center_metric\" AND jsonPayload.metric_contract=\"1\" AND jsonPayload.metric=\"acuity_call_center_call_leg_hangup\"",
+    "metricDescriptor": {
+      "metricKind": "DELTA",
+      "valueType": "INT64",
+      "unit": "1",
+      "labels": [
+        { "key": "metric_contract", "valueType": "STRING" },
+        { "key": "runtime_role", "valueType": "STRING" },
+        { "key": "revision", "valueType": "STRING" },
+        { "key": "role", "valueType": "STRING" },
+        { "key": "bridged", "valueType": "STRING" },
+        { "key": "cause", "valueType": "STRING" }
+      ]
+    },
+    "labelExtractors": {
+      "metric_contract": "EXTRACT(jsonPayload.metric_contract)",
+      "runtime_role": "EXTRACT(jsonPayload.runtime_role)",
+      "revision": "EXTRACT(jsonPayload.revision)",
+      "role": "EXTRACT(jsonPayload.role)",
+      "bridged": "EXTRACT(jsonPayload.bridged)",
+      "cause": "EXTRACT(jsonPayload.cause)"
+    }
   }
 ]

@@ -1,5 +1,6 @@
 import type { ITelnyxError, ITelnyxErrorEvent } from "@telnyx/webrtc"
 import { createKeypadFeedback } from "./keypad-feedback.ts"
+import type { MediaReportReason } from "./media-report.ts"
 
 export type MediaState =
   | "registering"
@@ -41,6 +42,7 @@ type CallingMediaCallbacks = {
   ) => void
   onAudioIssue?: () => void
   onFailure?: (failure: MediaFailure) => void
+  onMediaReport?: (reason: MediaReportReason) => void
   refreshToken?: () => Promise<string | undefined>
 }
 
@@ -65,6 +67,29 @@ export function classifyTelnyxError(value: unknown, online = navigator.onLine) {
     return "network" as const
   }
   return "provider" as const
+}
+
+const warningReasons: Partial<Record<number, MediaReportReason>> = {
+  32001: "no_inbound_audio",
+  32002: "no_outbound_audio",
+  33001: "ice_connectivity_lost",
+  33004: "peer_connection_failed",
+}
+
+export function mediaWarningReason(code: unknown, muted: boolean) {
+  const reason = warningReasons[Number(code)]
+  return reason === "no_outbound_audio" && muted ? undefined : reason
+}
+
+export function mediaErrorReason(
+  value: unknown,
+  online = navigator.onLine,
+): MediaReportReason {
+  const code = Number((value as { code?: unknown } | undefined)?.code)
+  if (code >= 42001 && code <= 42003) return "microphone"
+  if (code >= 40001 && code <= 40005) return "session_description"
+  const failure = classifyTelnyxError(value, online)
+  return failure === "browser" ? "provider" : failure
 }
 
 export interface CallingMediaAdapter {
@@ -303,6 +328,13 @@ class TelnyxMediaAdapter implements CallingMediaAdapter {
     client.on("telnyx.warning", (value) => {
       if (!connectionCurrent()) return
       const warning = value as { warning?: { code?: number } }
+      const reason = mediaWarningReason(
+        warning.warning?.code,
+        this.activeSession?.desiredMuted ?? false,
+      )
+      if (reason && this.activeSession?.attachmentCurrent) {
+        callbacks.onMediaReport?.(reason)
+      }
       if (
         warning.warning?.code === 32001 &&
         this.activeSession?.attachmentCurrent
@@ -332,6 +364,7 @@ class TelnyxMediaAdapter implements CallingMediaAdapter {
         session.attachmentCurrent = false
         applyMicrophoneFence(session.call, false, session.desiredMuted)
       }
+      callbacks.onMediaReport?.(mediaErrorReason(event.error))
       callbacks.onFailure?.(classifyTelnyxError(event.error))
       callbacks.onState("unavailable")
     })

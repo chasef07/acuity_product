@@ -9,9 +9,26 @@ import {
   classifyTelnyxError,
   createCallingMediaAdapter,
   type IncomingMediaLeg,
+  mediaErrorReason,
+  mediaWarningReason,
   type MediaState,
   rejectMediaCall,
 } from "./media-adapter.ts"
+
+test("Telnyx media warnings and errors map to bounded media report reasons", () => {
+  assert.equal(mediaWarningReason(32001, false), "no_inbound_audio")
+  assert.equal(mediaWarningReason(32002, false), "no_outbound_audio")
+  assert.equal(mediaWarningReason(32002, true), undefined)
+  assert.equal(mediaWarningReason(33001, false), "ice_connectivity_lost")
+  assert.equal(mediaWarningReason(33004, false), "peer_connection_failed")
+  assert.equal(mediaWarningReason(34001, false), undefined)
+  assert.equal(mediaErrorReason({ code: 42001 }, true), "microphone")
+  assert.equal(mediaErrorReason({ code: 40005 }, true), "session_description")
+  assert.equal(mediaErrorReason({ code: 46002 }, true), "authentication")
+  assert.equal(mediaErrorReason({ code: 45002 }, true), "network")
+  assert.equal(mediaErrorReason({ code: 44002 }, true), "provider")
+  assert.equal(mediaErrorReason({ code: 49001 }, false), "network")
+})
 
 test("Telnyx error codes distinguish authentication browser network and provider failures", () => {
   assert.equal(classifyTelnyxError({ code: 46002 }, true), "authentication")

@@ -1295,7 +1295,8 @@ func (m *Module) applyHangupWithObservation(
 		!(clientStateIssued && sessionBelongsToCall) {
 		return factConflict, nil
 	}
-	if err := m.finishEndedCallLeg(ctx, tx, legID, fact); err != nil {
+	ended, err := m.finishEndedCallLeg(ctx, tx, legID, fact)
+	if err != nil {
 		return "", err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -1306,7 +1307,13 @@ func (m *Module) applyHangupWithObservation(
 	`, legID, fact.OccurredAt, m.now()); err != nil {
 		return "", fmt.Errorf("reconcile CallLeg Hangup: %w", err)
 	}
-	return commitFact(ctx, tx)
+	verdict, err := commitFact(ctx, tx)
+	if err == nil {
+		observability.Record(m.observer, observability.CallLegHungUp(
+			ended.role, ended.bridgedAt != nil, fact.HangupCause,
+		))
+	}
+	return verdict, err
 }
 
 func outboundTermination(cause string) string {

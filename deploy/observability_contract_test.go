@@ -105,11 +105,13 @@ func TestCallCenterLogMetricDefinitionsAreBoundedAndComplete(t *testing.T) {
 	}
 	allowedLabels := []string{
 		"action",
+		"bridged",
 		"cause",
 		"metric_contract",
 		"outcome",
 		"failure_stage",
 		"revision",
+		"role",
 		"route",
 		"runtime_role",
 		"reason",
@@ -342,6 +344,8 @@ func expectedLogMetrics() map[string]expectedMetric {
 		"acuity_call_center_sse_listener_reconnect_failure_count": counter("acuity_call_center_sse_listener"),
 		"acuity_call_center_staff_answer_count":                   counter("acuity_call_center_staff_answer"),
 		"acuity_call_center_answer_to_bridge_seconds":             distribution("acuity_call_center_answer_to_bridge", "seconds"),
+		"acuity_call_center_softphone_media_count":                counter("acuity_call_center_softphone_media"),
+		"acuity_call_center_call_leg_hangup_count":                counter("acuity_call_center_call_leg_hangup"),
 	}
 	expected["acuity_call_center_terminal_staff_occupancy_nonzero_count"] =
 		counter("acuity_call_center_terminal_cleanup")

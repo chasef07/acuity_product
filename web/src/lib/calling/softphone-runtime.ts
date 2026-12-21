@@ -16,6 +16,7 @@ import {
   type CallingHintSource,
 } from "./calling-hints.ts"
 import { createCallingChangeMetric } from "./calling-change-metric.ts"
+import { createMediaReports } from "./media-report.ts"
 import {
   wrapUpShortfall,
   type WrapUpRequest,
@@ -253,7 +254,7 @@ export interface SoftphoneBackend {
     signal?: AbortSignal,
   ): Promise<string>
   readState(
-    input: { etag?: string; changeReport?: string },
+    input: { etag?: string; changeReport?: string; mediaReport?: string },
     signal?: AbortSignal,
   ): Promise<StateRead>
   readCall(callID: string, signal?: AbortSignal): Promise<CallingCall>
@@ -423,6 +424,7 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
   const visibility = options.visibility ?? browserVisibility
   const callingHints = options.callingHints ?? browserCallingHints
   const callingChanges = createCallingChangeMetric()
+  const mediaReports = createMediaReports()
   const heartbeatDelayMilliseconds = heartbeatDelay(options.sessionID)
   const listeners = new Set<() => void>()
   const incomingMedia = new Map<string, IncomingMediaLeg>()
@@ -1152,11 +1154,12 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
       hidden: visibility.isHidden(),
       covered: callingHints.covers(callingPracticeIDs),
     })
+    const mediaReport = mediaReports.take()
     let stateRead = false
     try {
       const result = await backendRequest((signal) =>
         options.backend.readState(
-          { etag, changeReport: changeRead.report },
+          { etag, changeReport: changeRead.report, mediaReport },
           signal,
         ),
       )
@@ -1423,7 +1426,10 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
       temporaryFailures = 0
       settle(refresh)
     } catch (error) {
-      if (!stateRead) callingChanges.readFailed(changeRead)
+      if (!stateRead) {
+        callingChanges.readFailed(changeRead)
+        mediaReports.restore(mediaReport)
+      }
       if (!live(refresh)) return
       temporaryFailures += 1
       await failRequest(refresh, error)
@@ -1791,6 +1797,9 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
             onFailure: (failure) => {
               if (connectionCurrent()) void handleMediaFailure(failure)
             },
+            onMediaReport: (reason) => {
+              if (connectionCurrent()) mediaReports.add(reason)
+            },
             refreshToken: async () => {
               if (!connectionCurrent()) return undefined
               try {
@@ -1902,6 +1911,7 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
         }
         attachedLeg = undefined
         await rejectSafely(leg)
+        mediaReports.add("reconnect_failed")
         fail(recovery, lostAudio, { mediaAttachment: undefined, muted: false })
         await signalRefresh()
         return
@@ -2000,6 +2010,7 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
         return
       }
       await rejectSafely(leg)
+      mediaReports.add("attach_failed")
       fail(attach, failureFrom(error, "media"))
       await signalRefresh()
       return
@@ -2392,6 +2403,7 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
         callingHintPending = false
         callingPracticeIDs = undefined
         callingChanges.reset()
+        mediaReports.reset()
         lastRefreshStartedAt = Number.NEGATIVE_INFINITY
         await releaseLocalMedia()
         operations.clear()
@@ -2553,6 +2565,7 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
           return
         }
         const abandoned = withoutAnswered(withoutPending(snapshot.call))
+        mediaReports.add("attach_failed")
         if (mediaEffectTimedOut(error)) {
           publish({ call: abandoned, offers: restoredOffers() }, answer)
           await commitReadiness(false)

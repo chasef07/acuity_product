@@ -18,6 +18,7 @@ import type {
   MediaFailure,
   MediaState,
 } from "./media-adapter.ts"
+import type { MediaReportReason } from "./media-report.ts"
 import {
   createSoftphoneRuntime,
   SoftphoneAdapterError,
@@ -3935,6 +3936,21 @@ test("state reads report calling changes the poll found without a hint as missed
   await fixture.runtime.stop()
 })
 
+test("a media failure reason reaches the next state read once, even after that read fails", async () => {
+  const fixture = callingHintFixture(callingState({ softphone: lease({ owner: true }) }))
+  await fixture.runtime.start()
+  await fixture.clock.settle(1_000)
+
+  fixture.media.emitMediaReport("no_inbound_audio")
+  fixture.failNextRead = true
+  await fixture.clock.settle(60_000)
+  assert.deepEqual(fixture.mediaReports, ["reason=no_inbound_audio"])
+
+  await fixture.clock.settle(60_000)
+  assert.deepEqual(fixture.mediaReports, ["reason=no_inbound_audio"])
+  await fixture.runtime.stop()
+})
+
 test("a delayed outbound response cannot repaint a Call after the lease was lost and regained", async () => {
   const backend = new DeterministicBackend()
   backend.lease = lease({ owner: true })
@@ -4467,13 +4483,17 @@ function callingHintFixture(
   backend.lease = state.softphone
   backend.state = { callingPracticeIds: ["practice-1"], ...state }
   const hints = createCallingHintChannel()
+  const media = new DeterministicMedia()
   const fixture: {
     clock: ManualClock
     backend: DeterministicBackend
     hints: typeof hints
     reads: number[]
     changeReports: string[]
+    mediaReports: string[]
+    failNextRead: boolean
     gate?: Promise<void>
+    media: DeterministicMedia
     runtime: ReturnType<typeof createSoftphoneRuntime>
   } = {
     clock,
@@ -4481,10 +4501,13 @@ function callingHintFixture(
     hints,
     reads: [],
     changeReports: [],
+    mediaReports: [],
+    failNextRead: false,
+    media,
     runtime: createSoftphoneRuntime({
       sessionID: "session-1",
       backend,
-      media: new DeterministicMedia(),
+      media,
       microphone: readyMicrophone(),
       clock,
       visibility,
@@ -4493,7 +4516,12 @@ function callingHintFixture(
   }
   backend.readStateHandler = async (input) => {
     fixture.reads.push(clock.now)
+    if (fixture.failNextRead) {
+      fixture.failNextRead = false
+      throw new TypeError("Failed to fetch")
+    }
     if (input.changeReport) fixture.changeReports.push(input.changeReport)
+    if (input.mediaReport) fixture.mediaReports.push(input.mediaReport)
     if (fixture.gate) await fixture.gate
     if (input.etag === backend.etag) {
       return { status: "not-modified" as const, etag: backend.etag }
@@ -4520,7 +4548,7 @@ class DeterministicBackend implements SoftphoneBackend {
     signal?: AbortSignal,
   ) => Promise<SoftphoneState> | SoftphoneState
   readStateHandler?: (
-    input: { etag?: string; changeReport?: string },
+    input: { etag?: string; changeReport?: string; mediaReport?: string },
     signal?: AbortSignal,
   ) => ReturnType<SoftphoneBackend["readState"]>
   readCallHandler?: SoftphoneBackend["readCall"]
@@ -4560,7 +4588,10 @@ class DeterministicBackend implements SoftphoneBackend {
     return "media-credential"
   }
 
-  async readState(input: { etag?: string; changeReport?: string }, signal?: AbortSignal) {
+  async readState(
+    input: { etag?: string; changeReport?: string; mediaReport?: string },
+    signal?: AbortSignal,
+  ) {
     if (this.readStateHandler) return this.readStateHandler(input, signal)
     this.reads.push({ etag: input.etag, at: this.now })
     return { status: "modified" as const, state: this.state, etag: this.etag }
@@ -4669,6 +4700,7 @@ class DeterministicMedia implements CallingMediaAdapter {
     onEnded?: (leg: Pick<IncomingMediaLeg, "providerLegID" | "mediaToken">) => void
     onAudioIssue?: () => void
     onFailure?: (failure: MediaFailure) => void
+    onMediaReport?: (reason: MediaReportReason) => void
     refreshToken?: () => Promise<string | undefined>
   }
 
@@ -4711,6 +4743,10 @@ class DeterministicMedia implements CallingMediaAdapter {
 
   emitFailure(failure: MediaFailure) {
     this.callbacks?.onFailure?.(failure)
+  }
+
+  emitMediaReport(reason: MediaReportReason) {
+    this.callbacks?.onMediaReport?.(reason)
   }
 }
 

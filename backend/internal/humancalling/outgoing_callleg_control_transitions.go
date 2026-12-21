@@ -28,7 +28,7 @@ func (m *Module) finishEndedCallLeg(
 	tx pgx.Tx,
 	callLegID string,
 	fact ProviderFact,
-) error {
+) (endedCallLegState, error) {
 	var ended endedCallLegState
 	if err := tx.QueryRow(ctx, `
 			SELECT call.id::text, call.practice_id::text, leg.role,
@@ -58,11 +58,11 @@ func (m *Module) finishEndedCallLeg(
 		&ended.callBridged,
 		&ended.voicemailStarted,
 	); err != nil {
-		return fmt.Errorf("read ended CallLeg state: %w", err)
+		return ended, fmt.Errorf("read ended CallLeg state: %w", err)
 	}
 	quality, err := json.Marshal(fact.CallQualityStats)
 	if err != nil {
-		return fmt.Errorf("encode Call quality stats: %w", err)
+		return ended, fmt.Errorf("encode Call quality stats: %w", err)
 	}
 	if fact.CallQualityStats == nil {
 		quality = nil
@@ -84,13 +84,13 @@ func (m *Module) finishEndedCallLeg(
 		WHERE id = $1
 	`, callLegID, fact.OccurredAt, fact.HangupCause, fact.TerminationSource,
 		fact.SIPCause, quality, m.now()); err != nil {
-		return fmt.Errorf("finish ended CallLeg: %w", err)
+		return ended, fmt.Errorf("finish ended CallLeg: %w", err)
 	}
 	handledTransfer, err := m.handleStaffTransferHangupTx(
 		ctx, tx, ended.callID, callLegID, ended.role, fact.OccurredAt,
 	)
 	if err != nil {
-		return err
+		return ended, err
 	}
 	if handledTransfer {
 		if err := appendTimeline(
@@ -98,17 +98,17 @@ func (m *Module) finishEndedCallLeg(
 			fact.EventID, "", opaqueReference(fact.CallLegID),
 			sanitizeCode(fact.HangupCause), fact.OccurredAt,
 		); err != nil {
-			return err
+			return ended, err
 		}
 		if _, err := m.access.RecordWorkspaceChange(ctx, tx, ended.practiceID); err != nil {
-			return err
+			return ended, err
 		}
-		return nil
+		return ended, nil
 	}
 	if ended.role == "CALLER" ||
 		(ended.direction == string(CallOutbound) && ended.role == "DESTINATION") {
 		if err := m.failCallTransfersTx(ctx, tx, ended.callID, "CALL_TERMINATED"); err != nil {
-			return err
+			return ended, err
 		}
 	}
 	providerTermination := fact.HangupCause
@@ -125,7 +125,7 @@ func (m *Module) finishEndedCallLeg(
 				updated_at = $3
 			WHERE id = $1
 		`, ended.callID, providerTermination, m.now()); err != nil {
-			return fmt.Errorf("record provider Call termination: %w", err)
+			return ended, fmt.Errorf("record provider Call termination: %w", err)
 		}
 	}
 	if ended.terminalOutcome != "" {
@@ -134,7 +134,7 @@ func (m *Module) finishEndedCallLeg(
 			if _, err := m.ensureRecoveryOutcome(
 				ctx, tx, ended.callID, RecoveryMissedCall, "MISSED", fact,
 			); err != nil {
-				return fmt.Errorf("create voicemail caller recovery: %w", err)
+				return ended, fmt.Errorf("create voicemail caller recovery: %w", err)
 			}
 		} else {
 			if _, err := tx.Exec(ctx, `
@@ -143,11 +143,11 @@ func (m *Module) finishEndedCallLeg(
 					ended_at = COALESCE(ended_at, $2), updated_at = $3
 				WHERE id = $1
 			`, ended.callID, fact.OccurredAt, m.now()); err != nil {
-				return fmt.Errorf("mark caller abandonment: %w", err)
+				return ended, fmt.Errorf("mark caller abandonment: %w", err)
 			}
 		}
 		if err := m.endRemainingCallLegs(ctx, tx, ended.callID); err != nil {
-			return err
+			return ended, err
 		}
 	} else if ended.callBridged &&
 		(ended.role == "CALLER" || ended.bridgedAt != nil || ended.legState == "BRIDGE_PENDING") {
@@ -159,10 +159,10 @@ func (m *Module) finishEndedCallLeg(
 				updated_at = $3
 			WHERE id = $1
 		`, ended.callID, fact.OccurredAt, m.now(), m.now().Add(m.config.DispositionDuration)); err != nil {
-			return fmt.Errorf("end connected Call: %w", err)
+			return ended, fmt.Errorf("end connected Call: %w", err)
 		}
 		if err := m.endConnectedCallLegs(ctx, tx, ended.callID); err != nil {
-			return err
+			return ended, err
 		}
 	} else if ended.direction == string(CallOutbound) {
 		if _, err := tx.Exec(ctx, `
@@ -171,30 +171,30 @@ func (m *Module) finishEndedCallLeg(
 				updated_at = $3
 			WHERE id = $1 AND terminal_outcome IS NULL
 		`, ended.callID, fact.OccurredAt, m.now()); err != nil {
-			return fmt.Errorf("end unanswered outbound Call: %w", err)
+			return ended, fmt.Errorf("end unanswered outbound Call: %w", err)
 		}
 		if err := m.endRemainingCallLegs(ctx, tx, ended.callID); err != nil {
-			return err
+			return ended, err
 		}
 	} else if ended.role == "STAFF" && ended.legState == "BRIDGE_PENDING" {
 		if err := m.maybeStartVoicemailAfterRingCompleted(ctx, tx, ended.callID); err != nil {
-			return err
+			return ended, err
 		}
 	}
 	if ended.direction == string(CallOutbound) && ended.role == "DESTINATION" {
 		if err := m.completeCallbackAttempt(ctx, tx, ended.callID, callLegID); err != nil {
-			return err
+			return ended, err
 		}
 	}
 	if err := appendTimeline(ctx, tx, ended.callID, ended.practiceID, "call_leg.ended", "",
 		fact.EventID, "", opaqueReference(fact.CallLegID),
 		sanitizeCode(fact.HangupCause), fact.OccurredAt); err != nil {
-		return err
+		return ended, err
 	}
 	if _, err := m.access.RecordWorkspaceChange(ctx, tx, ended.practiceID); err != nil {
-		return err
+		return ended, err
 	}
-	return nil
+	return ended, nil
 }
 
 func (m *Module) startCallLegVoicemail(

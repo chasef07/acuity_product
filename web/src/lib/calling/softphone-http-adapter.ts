@@ -87,6 +87,7 @@ export function createSoftphoneHTTPAdapter(): SoftphoneBackend {
         headers: {
           ...(input.etag ? { "X-Calling-State-ETag": input.etag } : {}),
           ...(input.changeReport ? { "X-Calling-Change": input.changeReport } : {}),
+          ...(input.mediaReport ? { "X-Calling-Media": input.mediaReport } : {}),
         },
         signal,
       }).catch(networkFailure)

@@ -799,6 +799,10 @@ func (server *Server) GetCallingState(w http.ResponseWriter, r *http.Request) {
 		server.observer,
 		observability.CallingChangeReported(r.Header.Get("X-Calling-Change")),
 	)
+	observability.Record(
+		server.observer,
+		observability.SoftphoneMediaReported(r.Header.Get("X-Calling-Media")),
+	)
 	ctx, cancel := server.requestContext(r)
 	defer cancel()
 	validator := r.Header.Get("X-Calling-State-ETag")
@@ -2320,7 +2324,7 @@ func (server *Server) withRequestMetadata(next http.Handler) http.Handler {
 		if origin := r.Header.Get("Origin"); slices.Contains(server.config.AllowedOrigins, origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-None-Match, X-Calling-Change, X-Calling-State-ETag, X-Correlation-ID")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-None-Match, X-Calling-Change, X-Calling-Media, X-Calling-State-ETag, X-Correlation-ID")
 			w.Header().Set("Access-Control-Expose-Headers", "ETag")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 			if r.Method == http.MethodOptions {

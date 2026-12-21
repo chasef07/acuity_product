@@ -198,6 +198,63 @@ func TestCallingChangeReportLogsBoundedDiscovery(t *testing.T) {
 	}
 }
 
+func TestSoftphoneMediaReportLogsOnlyABoundedReason(t *testing.T) {
+	var output bytes.Buffer
+	observer := observability.NewLogger(
+		observability.RuntimePortalAPI,
+		"portal-api-00042-abc",
+		slog.New(slog.NewJSONHandler(&output, nil)),
+	)
+
+	for _, empty := range []string{"", "reason=", "no_inbound_audio"} {
+		observability.Record(observer, observability.SoftphoneMediaReported(empty))
+	}
+	if output.Len() != 0 {
+		t.Fatalf("malformed media report logged: %s", output.String())
+	}
+	observability.Record(observer, observability.SoftphoneMediaReported("reason=no_inbound_audio"))
+	oneWay := findMetric(t, entries(t, output.String()), "acuity_call_center_softphone_media")
+	if oneWay["reason"] != "no_inbound_audio" {
+		t.Fatalf("media metric = %#v", oneWay)
+	}
+
+	output.Reset()
+	observability.Record(observer, observability.SoftphoneMediaReported("reason=call-123"))
+	if strings.Contains(output.String(), "call-123") {
+		t.Fatalf("media metric echoed client input: %s", output.String())
+	}
+	if bounded := findMetric(t, entries(t, output.String()), "acuity_call_center_softphone_media"); bounded["reason"] != "other" {
+		t.Fatalf("bounded media metric = %#v", bounded)
+	}
+}
+
+func TestCallLegHangupLogsBoundedProviderCause(t *testing.T) {
+	var output bytes.Buffer
+	observer := observability.NewLogger(
+		observability.RuntimeWorker,
+		"worker-00018-a1b",
+		slog.New(slog.NewJSONHandler(&output, nil)),
+	)
+
+	observability.Record(observer, observability.CallLegHungUp("STAFF", true, "normal_clearing"))
+	ended := findMetric(t, entries(t, output.String()), "acuity_call_center_call_leg_hangup")
+	if ended["role"] != "staff" || ended["bridged"] != true ||
+		ended["cause"] != "normal_clearing" {
+		t.Fatalf("hangup metric = %#v", ended)
+	}
+
+	output.Reset()
+	observability.Record(observer, observability.CallLegHungUp("leg-456", false, "sip:+15550100"))
+	if strings.Contains(output.String(), "leg-456") || strings.Contains(output.String(), "5550100") {
+		t.Fatalf("hangup metric echoed provider input: %s", output.String())
+	}
+	bounded := findMetric(t, entries(t, output.String()), "acuity_call_center_call_leg_hangup")
+	if bounded["role"] != "other" || bounded["bridged"] != false ||
+		bounded["cause"] != "other" {
+		t.Fatalf("bounded hangup metric = %#v", bounded)
+	}
+}
+
 func TestLoggerOmitsSuccessfulDatabaseWorkAndPreservesFailuresAndCapacity(t *testing.T) {
 	var output bytes.Buffer
 	observer := observability.NewLogger(
