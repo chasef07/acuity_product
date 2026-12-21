@@ -210,7 +210,7 @@ service_runtime() {
     acuity-portal-api)
       read -r concurrency minimum maximum <<<"8 1 3"
       runtime_environment="DATABASE_POOL_MAX=4,DATABASE_ACQUIRE_TIMEOUT_MS=1500"
-      runtime_environment+=",HUMAN_CALLING_RING_WINDOW_SECONDS=40"
+      runtime_environment+=",HUMAN_CALLING_RING_WINDOW_SECONDS=40,TELNYX_RINGBACK_URL=${ringback_url}"
       if [[ -n "$MIDDLEWARE_BASE_URL" ]]; then
         runtime_environment+=",MIDDLEWARE_BASE_URL=${MIDDLEWARE_BASE_URL}"
         runtime_secrets="MIDDLEWARE_API_SECRET=${MIDDLEWARE_API_SECRET_SECRET}:latest"
@@ -466,7 +466,7 @@ stage_worker() {
     --cpu 1 \
     --memory 512Mi \
     --instances "$worker_contract_instances" \
-    --update-env-vars "DATABASE_POOL_MAX=$worker_contract_pool,DATABASE_ACQUIRE_TIMEOUT_MS=$worker_contract_acquire_timeout,HUMAN_CALLING_RING_WINDOW_SECONDS=40" \
+    --update-env-vars "DATABASE_POOL_MAX=$worker_contract_pool,DATABASE_ACQUIRE_TIMEOUT_MS=$worker_contract_acquire_timeout,HUMAN_CALLING_RING_WINDOW_SECONDS=40,TELNYX_RINGBACK_URL=$ringback_url" \
     --quiet
   worker_image="$(
     gcloud run worker-pools revisions describe "$worker_revision" \
@@ -502,6 +502,7 @@ run_migration() {
     --quiet
 }
 
+ringback_url="$(service_url acuity-web)/ringback.wav?v=40"
 run_migration
 stage_backend_services
 stage_worker
