@@ -197,8 +197,8 @@ importers:
         specifier: 5.104.1
         version: 5.104.1(react@19.3.1)
       '@telnyx/webrtc':
-        specifier: 2.27.10
-        version: 2.27.10
+        specifier: 2.29.0
+        version: 2.29.0
       better-auth:
         specifier: ~1.7.14
         version: 1.7.14(next@16.4.5(@babel/core@7.29.7(supports-color@7.2.0))(@playwright/test@1.64.0)(@types/node@26.6.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1319,8 +1319,8 @@ packages:
     peerDependencies:
       react: ^18 || ^19
 
-  '@telnyx/webrtc@2.27.10':
-    resolution: {integrity: sha512-Hw9m1xGkoO6muXsEwVh53seHO+hCaO+w7GLZE8zAA2ESrwRK0H1bBv60fEGBEAiRjHiVicRSDlzQkjCj3iBbHQ==}
+  '@telnyx/webrtc@2.29.0':
+    resolution: {integrity: sha512-qqudpfiCW95c+sMy5y4iICig3CxBxSpXqop9Mz2d65Fz/Hoa+I/2Dzbbhi7eQIppl+0lrIG/Iey2oOyFFM/esQ==}
     engines: {node: '>=14.x'}
 
   '@tybys/wasm-util@0.10.4':
@@ -4576,7 +4576,7 @@ snapshots:
       '@tanstack/query-core': 5.104.1
       react: 19.3.1
 
-  '@telnyx/webrtc@2.27.10':
+  '@telnyx/webrtc@2.29.0':
     dependencies:
       '@peermetrics/webrtc-stats': 5.9.0
       loglevel: 1.9.2

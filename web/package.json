@@ -27,7 +27,7 @@
     "@next/mdx": "16.4.5",
     "@shadcn/react": "^0.3.1",
     "@tanstack/react-query": "5.104.1",
-    "@telnyx/webrtc": "2.27.10",
+    "@telnyx/webrtc": "2.29.0",
     "better-auth": "~1.7.14",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
