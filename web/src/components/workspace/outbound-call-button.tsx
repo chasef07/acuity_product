@@ -20,9 +20,9 @@ export function OutboundCallButton({
   const reasonID = useId()
   const reason = pendingLabel ? undefined : blockedReason
   return (
-    <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
+    <div className="contents sm:flex sm:items-center sm:gap-2">
       {reason && (
-        <span id={reasonID} role="status" className="max-w-28 text-right text-xs text-muted-foreground wrap-anywhere sm:max-w-48">
+        <span id={reasonID} role="status" className="text-right text-xs text-muted-foreground wrap-anywhere max-sm:col-span-full max-sm:row-start-2 max-sm:w-0 max-sm:min-w-full sm:max-w-48">
           {reason}
         </span>
       )}

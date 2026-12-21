@@ -210,7 +210,7 @@ export function PatientActionsView({
   const blockedReason = outboundBlock(calling)
   const shownError = actionError || callError
   return (
-    <div className="relative flex shrink-0 items-center gap-1.5 max-sm:gap-1">
+    <div className="relative flex shrink-0 items-center gap-1.5 max-sm:grid max-sm:grid-cols-[auto_auto_auto_auto] max-sm:gap-1">
       {callAction ? callAction(blockedReason) : (
         <OutboundCallButton
           title={`Call ${formatPhone(engagement.phone)}`}
