@@ -42,7 +42,15 @@ test("dry run creates or updates the checked uptime check", () => {
     result.stdout,
     /'monitoring' 'uptime' 'create' 'acuity-web home page' '--resource-type=uptime-url' '--resource-labels=host=acuityhealth.io,project_id=test-project'/,
   )
-  assert.match(result.stdout, /'monitoring' 'uptime' 'update' '<existing-check-id>'/)
+  assert.match(
+    result.stdout,
+    /'monitoring' 'uptime' 'create' [^\n]*'--regions=usa-virginia,europe,asia-pacific' '--status-codes=200'/,
+  )
+  assert.match(
+    result.stdout,
+    /'monitoring' 'uptime' 'update' '<existing-check-id>' '--set-regions=usa-virginia,europe,asia-pacific' '--set-status-codes=200'/,
+  )
+  assert.doesNotMatch(result.stdout, /'uptime' 'update'[^\n]*'--(regions|status-codes)=/)
 })
 
 for (const channel of [

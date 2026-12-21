@@ -666,7 +666,7 @@
     },
     "documentation": {
       "mimeType": "text/markdown",
-      "content": "The acuity-production Cloud SQL instance is running hot. CPU and connection counts are initial thresholds from a 30-day baseline (CPU mean 10 percent and max 50 percent, at most 31 backends). Disk has automatic growth enabled, so a disk alert means growth is not keeping up. Check slow queries and connection counts before resizing."
+      "content": "The acuity-production Cloud SQL instance is running hot. CPU and connection counts are initial thresholds from a 30-day baseline (CPU mean 10 percent and 5-minute mean peak 43 percent, disk about 6 percent, at most 31 backends). Disk has automatic growth enabled, so a disk alert means growth is not keeping up. Check slow queries and connection counts before resizing."
     },
     "alertStrategy": {
       "autoClose": "1800s"
@@ -675,7 +675,7 @@
       {
         "displayName": "Cloud SQL CPU above 80 percent for 15 minutes",
         "conditionThreshold": {
-          "filter": "metric.type=\"cloudsql.googleapis.com/database/cpu/utilization\" AND resource.type=\"cloudsql_database\"AND resource.label.database_id=\"acuity-health-prod:acuity-production\"",
+          "filter": "metric.type=\"cloudsql.googleapis.com/database/cpu/utilization\" AND resource.type=\"cloudsql_database\" AND resource.label.database_id=\"acuity-health-prod:acuity-production\"",
           "aggregations": [
             {
               "alignmentPeriod": "300s",
@@ -691,7 +691,7 @@
       {
         "displayName": "Cloud SQL disk above 85 percent for 10 minutes",
         "conditionThreshold": {
-          "filter": "metric.type=\"cloudsql.googleapis.com/database/disk/utilization\" AND resource.type=\"cloudsql_database\"AND resource.label.database_id=\"acuity-health-prod:acuity-production\"",
+          "filter": "metric.type=\"cloudsql.googleapis.com/database/disk/utilization\" AND resource.type=\"cloudsql_database\" AND resource.label.database_id=\"acuity-health-prod:acuity-production\"",
           "aggregations": [
             {
               "alignmentPeriod": "300s",
@@ -707,7 +707,7 @@
       {
         "displayName": "Cloud SQL backends above 80 for five minutes",
         "conditionThreshold": {
-          "filter": "metric.type=\"cloudsql.googleapis.com/database/postgresql/num_backends\" AND resource.type=\"cloudsql_database\"AND resource.label.database_id=\"acuity-health-prod:acuity-production\"",
+          "filter": "metric.type=\"cloudsql.googleapis.com/database/postgresql/num_backends\" AND resource.type=\"cloudsql_database\" AND resource.label.database_id=\"acuity-health-prod:acuity-production\"",
           "aggregations": [
             {
               "alignmentPeriod": "300s",

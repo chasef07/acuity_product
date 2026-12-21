@@ -257,8 +257,6 @@ try {
       `--path=${check.path}`,
       `--period=${check.periodMinutes}`,
       `--timeout=${check.timeoutSeconds}`,
-      `--regions=${check.regions.join(",")}`,
-      "--status-codes=200",
       "--validate-ssl=true",
       "--project",
       project,
@@ -271,6 +269,8 @@ try {
       check.displayName,
       "--resource-type=uptime-url",
       `--resource-labels=host=${check.host},project_id=${project}`,
+      `--regions=${check.regions.join(",")}`,
+      "--status-codes=200",
       ...settings,
     ]
     const matches = existingUptimeChecks.filter(
@@ -279,7 +279,15 @@ try {
     if (matches.length > 1) {
       throw new Error(`multiple uptime checks are named ${check.displayName}`)
     }
-    const updateArgs = (id) => ["monitoring", "uptime", "update", id, ...settings]
+    const updateArgs = (id) => [
+      "monitoring",
+      "uptime",
+      "update",
+      id,
+      `--set-regions=${check.regions.join(",")}`,
+      "--set-status-codes=200",
+      ...settings,
+    ]
     if (!apply) {
       run(createArgs)
       run(updateArgs("<existing-check-id>"))

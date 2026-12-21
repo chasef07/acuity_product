@@ -395,6 +395,39 @@ var expectedPlatformAlerts = map[string]expectedPlatformAlert{
 	},
 }
 
+var filterOperatorSpacing = regexp.MustCompile(`[^\sA-Za-z0-9_(](AND|OR)\s|\s(AND|OR)[^\sA-Za-z0-9_(]`)
+
+func TestMonitoringFiltersSeparateBooleanOperatorsWithSpaces(t *testing.T) {
+	directory := deployDirectory(t)
+	metrics := decodeStrict[[]logMetric](
+		t,
+		filepath.Join(directory, "observability", "log-metrics.json"),
+	)
+	policies := decodeStrict[[]alertPolicy](
+		t,
+		filepath.Join(directory, "observability", "alert-policies.json"),
+	)
+	filters := make(map[string]string)
+	for _, metric := range metrics {
+		filters[metric.Name] = metric.Filter
+	}
+	for _, policy := range policies {
+		for _, condition := range policy.Conditions {
+			name := policy.DisplayName + "/" + condition.DisplayName
+			filters[name] = condition.ConditionThreshold.Filter
+			filters[name+" denominator"] = condition.ConditionThreshold.DenominatorFilter
+			if condition.ConditionMatchedLog != nil {
+				filters[name] = condition.ConditionMatchedLog.Filter
+			}
+		}
+	}
+	for name, filter := range filters {
+		if filterOperatorSpacing.MatchString(filter) {
+			t.Errorf("%s filter has an AND or OR without surrounding spaces: %s", name, filter)
+		}
+	}
+}
+
 func expectedLogMetrics() map[string]expectedMetric {
 	counter := func(signal string) expectedMetric {
 		return expectedMetric{signal: signal, valueType: "INT64"}
