@@ -281,7 +281,7 @@ func (m *Module) executeCallLegCommand(
 	result, executeErr := m.provider.Execute(ctx, command)
 	providerCompletedAt := m.now()
 	providerOutcome := observability.CommandStageSucceeded
-	if executeErr != nil {
+	if executeErr != nil && !hangupTargetAlreadyGone(command, executeErr) {
 		providerOutcome = observability.CommandStageFailed
 	}
 	m.recordCommandStage(command.Action, observability.CommandStageProvider, providerOutcome, providerCompletedAt.Sub(claimedAt))
@@ -352,6 +352,11 @@ func (m *Module) failIllegalCommandResult(
 	return err
 }
 
+func hangupTargetAlreadyGone(command ProviderCommand, executeErr error) bool {
+	return command.Action == CommandHangupLeg &&
+		errors.Is(executeErr, ErrProviderTargetAbsent)
+}
+
 func (m *Module) providerCommandResult(
 	command ProviderCommand,
 	executeErr error,
@@ -360,7 +365,7 @@ func (m *Module) providerCommandResult(
 		return "SENT", ""
 	}
 	errorCode := safeProviderErrorCode(executeErr)
-	if errors.Is(executeErr, ErrProviderTargetAbsent) && command.Action == CommandHangupLeg {
+	if hangupTargetAlreadyGone(command, executeErr) {
 		return "SENT", ""
 	}
 	if errors.Is(executeErr, ErrDefinitiveProviderFailure) ||
