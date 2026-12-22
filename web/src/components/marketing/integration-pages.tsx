@@ -19,6 +19,7 @@ import { MarketingFrame } from "./enterprise-site"
 import { FeatureAccordion } from "./platform-interactive"
 import {
   CtaBand,
+  FaqStructuredData,
   FeatureGrid,
   iconProps,
   PageHero,
@@ -33,6 +34,7 @@ import {
   modMedListingUrl,
   stories,
 } from "./stories"
+import { WorkWithUsLink } from "./work-with-us-link"
 import styles from "./platform.module.css"
 
 const arrow = <ArrowUpRight size={16} aria-hidden="true" />
@@ -201,7 +203,20 @@ export function IntegrationsPageContent() {
   )
 }
 
+const marketplaceInquiryUrl =
+  "/work-with-us?utm_source=advancedmd_marketplace&utm_medium=referral&utm_campaign=amd_marketplace"
+
 const advancedMdFaqs = [
+  {
+    question: "Is there an AI receptionist for AdvancedMD?",
+    answer:
+      "Yes. Acuity’s AI agent answers your practice’s patient calls, books in AdvancedMD, and hands anything it can’t finish to your staff.",
+  },
+  {
+    question: "Can AI schedule appointments in AdvancedMD?",
+    answer:
+      "Yes. The agent reads your appointment types and live schedule, then books, reschedules, or cancels visits in AdvancedMD, following the rules your practice sets.",
+  },
   {
     question: "What does setup involve?",
     answer:
@@ -222,6 +237,7 @@ const advancedMdFaqs = [
 export function AdvancedMDPageContent() {
   return (
     <MarketingFrame current="/integrations/advancedmd">
+      <FaqStructuredData faqs={advancedMdFaqs} />
       <PageHero
         plate="/marketing/plates/advancedmd-hero.jpg"
         eyebrow="AdvancedMD · Marketplace partner"
@@ -232,12 +248,27 @@ export function AdvancedMDPageContent() {
             <a className={styles.pill} href={advancedMdListingUrl} target="_blank" rel="noopener">
               View our AdvancedMD Marketplace listing {arrow}
             </a>
-            <Link className={styles.arrowLink} href="/work-with-us">
+            <WorkWithUsLink className={styles.arrowLink}>
               Discuss AdvancedMD <ArrowRight size={16} aria-hidden="true" />
-            </Link>
+            </WorkWithUsLink>
           </>
         }
       />
+
+      <section className={`${styles.section} ${styles.sectionCanvas}`} aria-labelledby="amd-arrival">
+        <h2 className={styles.sectionTitle} id="amd-arrival">
+          Found us on the AdvancedMD Marketplace?
+        </h2>
+        <p className={styles.sectionLead}>
+          Tell us how your practice handles calls and scheduling today. We’ll review your AdvancedMD setup with your
+          team and agree on what an agent should handle first.
+        </p>
+        <div className={styles.actions}>
+          <Link className={styles.pill} data-tone="ink" href={marketplaceInquiryUrl}>
+            Request a working session <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
 
       <section className={styles.section} aria-labelledby="amd-marketplace">
         <h2 className={styles.sectionTitle} id="amd-marketplace">

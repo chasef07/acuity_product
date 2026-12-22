@@ -1,14 +1,24 @@
 "use client"
 
-import { useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowRight } from "lucide-react"
 import Link from "next/link"
 
+import { campaignFields } from "./work-with-us-link"
 import styles from "./enterprise-site.module.css"
 
 type SubmissionState = "idle" | "submitting" | "success" | "error"
 
 const formspreeEndpoint = "https://formspree.io/f/xgaevpbr"
+
+const leadSources = [
+  "AdvancedMD Marketplace",
+  "LinkedIn",
+  "Facebook group",
+  "Search",
+  "Referral",
+  "Other",
+] as const
 
 const messages = {
   success: "Thanks. We’ll review the workflow and follow up shortly.",
@@ -18,16 +28,32 @@ const messages = {
 export function WorkWithUsForm() {
   const [state, setState] = useState<SubmissionState>("idle")
   const formRef = useRef<HTMLFormElement>(null)
+  const leadSourceRef = useRef<HTMLSelectElement>(null)
+
+  useEffect(() => {
+    const source = new URLSearchParams(window.location.search).get("utm_source")
+    if (source === "advancedmd_marketplace" && leadSourceRef.current?.value === "") {
+      leadSourceRef.current.value = "AdvancedMD Marketplace"
+    }
+  }, [])
 
   async function submitForm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+
+    const body = new FormData(event.currentTarget)
+    const params = new URLSearchParams(window.location.search)
+    for (const field of campaignFields) {
+      const value = params.get(field)
+      if (value) body.append(field, value)
+    }
+    if (document.referrer) body.append("referrer", document.referrer)
 
     setState("submitting")
 
     try {
       const response = await fetch(formspreeEndpoint, {
         method: "POST",
-        body: new FormData(event.currentTarget),
+        body,
         headers: { Accept: "application/json" },
       })
 
@@ -87,6 +113,15 @@ export function WorkWithUsForm() {
             name="emrPmSystem"
             type="text"
           />
+        </label>
+        <label className={`${styles.formField} ${styles.formFieldWide}`}>
+          <span>How did you hear about us? (optional)</span>
+          <select defaultValue="" name="leadSource" ref={leadSourceRef}>
+            <option value="">Select one</option>
+            {leadSources.map((source) => (
+              <option key={source}>{source}</option>
+            ))}
+          </select>
         </label>
       </div>
 

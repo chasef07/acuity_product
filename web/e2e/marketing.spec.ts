@@ -265,6 +265,8 @@ test("working-session form submits to Formspree and confirms in place", async ({
   await page
     .getByLabel("Which KPIs or operational impact should we improve?")
     .fill("Time to appointment and call abandonment")
+  await expect(page.getByLabel("How did you hear about us?")).toHaveValue("")
+  await page.getByLabel("How did you hear about us?").selectOption("LinkedIn")
 
   await page.getByRole("button", { name: "Request a working session" }).click()
   await expect(
@@ -280,8 +282,89 @@ test("working-session form submits to Formspree and confirms in place", async ({
     "AdvancedMD",
     "New-patient scheduling",
     "Time to appointment and call abandonment",
+    "LinkedIn",
   ]) {
     expect(submittedPayload).toContain(value)
   }
   expect(submittedPayload).toContain('name="emrPmSystem"')
+})
+
+const marketplaceCampaign =
+  "utm_source=advancedmd_marketplace&utm_medium=referral&utm_campaign=amd_marketplace"
+
+for (const { name, landing, cta } of [
+  {
+    name: "Marketplace section",
+    landing: "/integrations/advancedmd",
+    cta: "Request a working session",
+  },
+  {
+    name: "hero",
+    landing: `/integrations/advancedmd?${marketplaceCampaign}`,
+    cta: "Discuss AdvancedMD",
+  },
+]) {
+  test(`AdvancedMD Marketplace visitors using the ${name} submit a tagged form`, async ({ page }) => {
+    let submittedPayload = ""
+    await page.route("https://formspree.io/f/xgaevpbr", async (route) => {
+      submittedPayload = route.request().postData() ?? ""
+      await route.fulfill({ status: 200, json: { ok: true } })
+    })
+
+    await page.goto(landing, { referer: "https://www.advancedmd.com/" })
+    await page.getByRole("main").getByRole("link", { name: cta }).click()
+    await expect(page).toHaveURL(`/work-with-us?${marketplaceCampaign}`)
+    await expect(page.getByLabel("How did you hear about us?")).toHaveValue("AdvancedMD Marketplace")
+
+    await page.getByLabel("Your name").fill("Taylor Example")
+    await page.getByLabel("Work email").fill("taylor@example.com")
+    await page.getByLabel("Role").fill("Practice administrator")
+    await page.getByLabel("Number of locations").fill("4")
+    await page.getByLabel("Practice").fill("Example Medical Group")
+    await page
+      .getByLabel("Which patient-access workflow should we focus on?")
+      .fill("New-patient scheduling")
+    await page
+      .getByLabel("Which KPIs or operational impact should we improve?")
+      .fill("Time to appointment")
+    await page.getByRole("button", { name: "Request a working session" }).click()
+    await expect(
+      page.getByText("Thanks. We’ll review the workflow and follow up shortly."),
+    ).toBeVisible()
+
+    for (const [field, value] of [
+      ["leadSource", "AdvancedMD Marketplace"],
+      ["utm_source", "advancedmd_marketplace"],
+      ["utm_medium", "referral"],
+      ["utm_campaign", "amd_marketplace"],
+      ["referrer", "https://www.advancedmd.com/"],
+    ]) {
+      expect(submittedPayload).toContain(`name="${field}"\r\n\r\n${value}\r\n`)
+    }
+  })
+}
+
+test("the landing campaign follows every working-session link on the AdvancedMD page", async ({
+  page,
+}) => {
+  await page.goto(`/integrations/advancedmd?${marketplaceCampaign}&other=ignored`)
+  const tagged = `/work-with-us?${marketplaceCampaign}`
+  const footer = page.getByRole("contentinfo")
+  for (const link of [
+    page.getByRole("banner").getByRole("link", { name: "Build with us" }),
+    page.getByRole("main").getByRole("link", { name: "Build with us" }),
+    footer.getByRole("link", { name: "Build with us" }),
+    footer.getByRole("link", { name: "Work With Us", exact: true }),
+  ]) {
+    await expect(link).toHaveAttribute("href", tagged)
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole("button", { name: "Open menu" }).click()
+  await page
+    .getByRole("navigation", { name: "Mobile navigation" })
+    .getByRole("link", { name: "Build with us" })
+    .click()
+  await expect(page).toHaveURL(tagged)
+  await expect(page.getByLabel("How did you hear about us?")).toHaveValue("AdvancedMD Marketplace")
 })

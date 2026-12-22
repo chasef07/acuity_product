@@ -1033,6 +1033,10 @@
   gap: 8px;
 }
 
+.formFieldWide {
+  grid-column: 1 / -1;
+}
+
 .formField > span {
   color: var(--marketing-accent-deep);
   font-family: var(--font-acuity-sans), ui-sans-serif, system-ui, sans-serif;
@@ -1044,6 +1048,7 @@
 }
 
 .formField input,
+.formField select,
 .formPrompt textarea {
   width: 100%;
   padding: 12px 13px;
@@ -1066,6 +1071,7 @@
 }
 
 .formField input:focus-visible,
+.formField select:focus-visible,
 .formPrompt textarea:focus-visible {
   border-color: var(--marketing-accent-deep);
   box-shadow: 0 0 0 2px rgb(46 84 128 / 0.18);
