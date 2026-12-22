@@ -265,6 +265,8 @@ test("working-session form submits to Formspree and confirms in place", async ({
   await page
     .getByLabel("Which KPIs or operational impact should we improve?")
     .fill("Time to appointment and call abandonment")
+  await expect(page.getByLabel("How did you hear about us?")).toHaveValue("")
+  await page.getByLabel("How did you hear about us?").selectOption("LinkedIn")
 
   await page.getByRole("button", { name: "Request a working session" }).click()
   await expect(
@@ -280,8 +282,53 @@ test("working-session form submits to Formspree and confirms in place", async ({
     "AdvancedMD",
     "New-patient scheduling",
     "Time to appointment and call abandonment",
+    "LinkedIn",
   ]) {
     expect(submittedPayload).toContain(value)
   }
   expect(submittedPayload).toContain('name="emrPmSystem"')
+})
+
+test("AdvancedMD Marketplace visitors reach a form tagged with their source", async ({ page }) => {
+  let submittedPayload = ""
+  await page.route("https://formspree.io/f/xgaevpbr", async (route) => {
+    submittedPayload = route.request().postData() ?? ""
+    await route.fulfill({ status: 200, json: { ok: true } })
+  })
+
+  await page.goto("/integrations/advancedmd", { referer: "https://www.advancedmd.com/" })
+  await page
+    .getByRole("region", { name: "Found us on the AdvancedMD Marketplace?" })
+    .getByRole("link", { name: "Request a working session" })
+    .click()
+  await expect(page).toHaveURL(
+    "/work-with-us?utm_source=advancedmd_marketplace&utm_medium=referral&utm_campaign=amd_marketplace",
+  )
+  await expect(page.getByLabel("How did you hear about us?")).toHaveValue("AdvancedMD Marketplace")
+
+  await page.getByLabel("Your name").fill("Taylor Example")
+  await page.getByLabel("Work email").fill("taylor@example.com")
+  await page.getByLabel("Role").fill("Practice administrator")
+  await page.getByLabel("Number of locations").fill("4")
+  await page.getByLabel("Practice").fill("Example Medical Group")
+  await page
+    .getByLabel("Which patient-access workflow should we focus on?")
+    .fill("New-patient scheduling")
+  await page
+    .getByLabel("Which KPIs or operational impact should we improve?")
+    .fill("Time to appointment")
+  await page.getByRole("button", { name: "Request a working session" }).click()
+  await expect(
+    page.getByText("Thanks. We’ll review the workflow and follow up shortly."),
+  ).toBeVisible()
+
+  for (const [field, value] of [
+    ["leadSource", "AdvancedMD Marketplace"],
+    ["utm_source", "advancedmd_marketplace"],
+    ["utm_medium", "referral"],
+    ["utm_campaign", "amd_marketplace"],
+    ["referrer", "https://www.advancedmd.com/"],
+  ]) {
+    expect(submittedPayload).toContain(`name="${field}"\r\n\r\n${value}\r\n`)
+  }
 })

@@ -673,11 +673,11 @@ const aiReceptionistFaqs = [
   },
 ] as const
 
-function FaqStructuredData() {
+export function FaqStructuredData({ faqs }: { faqs: readonly { question: string; answer: string }[] }) {
   const structuredData = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    mainEntity: aiReceptionistFaqs.map(({ question, answer }) => ({
+    mainEntity: faqs.map(({ question, answer }) => ({
       "@type": "Question",
       name: question,
       acceptedAnswer: { "@type": "Answer", text: answer },
@@ -697,7 +697,7 @@ function FaqStructuredData() {
 export function AiReceptionistPageContent() {
   return (
     <MarketingFrame current="/ai-receptionist">
-      <FaqStructuredData />
+      <FaqStructuredData faqs={aiReceptionistFaqs} />
       <PageHero
         plate="/marketing/plates/agents-hero.jpg"
         eyebrow="AI Receptionist"
