@@ -39,7 +39,7 @@ const chase: BlogAuthor = {
 export const blogPosts: BlogPost[] = [
   {
     slug: "abita-eye-group",
-    title: "How Abita Eye Group went from a two-person call center to 11 patients on the phone at once",
+    title: "How Abita Eye Group’s AI agent handled 11 patients on the phone at once",
     dek: "Acuity Health built an AI agent with Abita Eye Group that answered 16,328 patient calls and booked 1,472 appointments in AdvancedMD in under three months for a six-location Florida eye practice.",
     description:
       "Abita Eye Group case study: an AI voice agent built with Acuity Health answered 16,328 patient calls, booked 1,472 appointments in AdvancedMD, and handled up to 11 callers at once across six Florida locations.",
