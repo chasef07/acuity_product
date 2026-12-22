@@ -26,6 +26,7 @@ import { MarketingFrame, type MarketingRoute } from "./enterprise-site"
 import { FeatureAccordion, PhaseTabs } from "./platform-interactive"
 import { stories } from "./stories"
 import { VignettePanel, vignettes, type Vignette } from "./platform-vignettes"
+import { WorkWithUsLink } from "./work-with-us-link"
 import styles from "./platform.module.css"
 
 type PlateTone = "dark" | "light"
@@ -195,9 +196,9 @@ export function CtaBand() {
   return (
     <Plate src="/marketing/plates/cta-band.jpg" tone="dark" sizes="100vw" className={styles.ctaBand}>
       <h2>Let’s redesign one patient-access workflow together.</h2>
-      <Link className={styles.pill} href="/work-with-us">
+      <WorkWithUsLink className={styles.pill}>
         Build with us
-      </Link>
+      </WorkWithUsLink>
     </Plate>
   )
 }

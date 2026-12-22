@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowRight } from "lucide-react"
 import Link from "next/link"
 
+import { campaignFields } from "./work-with-us-link"
 import styles from "./enterprise-site.module.css"
 
 type SubmissionState = "idle" | "submitting" | "success" | "error"
@@ -18,8 +19,6 @@ const leadSources = [
   "Referral",
   "Other",
 ] as const
-
-const campaignFields = ["utm_source", "utm_medium", "utm_campaign"] as const
 
 const messages = {
   success: "Thanks. We’ll review the workflow and follow up shortly.",

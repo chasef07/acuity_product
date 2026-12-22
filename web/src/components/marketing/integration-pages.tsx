@@ -34,6 +34,7 @@ import {
   modMedListingUrl,
   stories,
 } from "./stories"
+import { WorkWithUsLink } from "./work-with-us-link"
 import styles from "./platform.module.css"
 
 const arrow = <ArrowUpRight size={16} aria-hidden="true" />
@@ -247,9 +248,9 @@ export function AdvancedMDPageContent() {
             <a className={styles.pill} href={advancedMdListingUrl} target="_blank" rel="noopener">
               View our AdvancedMD Marketplace listing {arrow}
             </a>
-            <Link className={styles.arrowLink} href="/work-with-us">
+            <WorkWithUsLink className={styles.arrowLink}>
               Discuss AdvancedMD <ArrowRight size={16} aria-hidden="true" />
-            </Link>
+            </WorkWithUsLink>
           </>
         }
       />

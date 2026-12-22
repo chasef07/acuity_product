@@ -18,6 +18,7 @@ import { SiteNavigation, type NavigationFeature } from "./site-navigation"
 import { stories } from "./stories"
 import { StoryArt } from "./story-art"
 import { WorkWithUsForm } from "./work-with-us-form"
+import { WorkWithUsLink } from "./work-with-us-link"
 import styles from "./enterprise-site.module.css"
 
 const display = Geist({
@@ -93,9 +94,9 @@ function SiteFooter() {
             <span>Acuity Health</span>
           </Link>
           <p className={styles.footerDescription}>Applied AI for medical enterprises.</p>
-          <Link className={styles.footerContact} href="/work-with-us">
+          <WorkWithUsLink className={styles.footerContact}>
             Build with us
-          </Link>
+          </WorkWithUsLink>
           <p className={styles.footerCopyright}>© {new Date().getFullYear()} Acuity Health.</p>
         </div>
         <nav className={styles.footerNavigation} aria-label="Footer navigation">
@@ -107,6 +108,8 @@ function SiteFooter() {
                   <li key={link.href}>
                     {link.href === "/sign-in" ? (
                       <PortalSignInTrigger />
+                    ) : link.href === "/work-with-us" ? (
+                      <WorkWithUsLink>{link.label}</WorkWithUsLink>
                     ) : "external" in link ? (
                       <a href={link.href} rel="noreferrer" target="_blank">
                         {link.label}
