@@ -292,29 +292,106 @@ func TestProductionReleaseRejectsWebBuiltForAnotherProjectBeforeCloudMutation(t 
 	}
 }
 
-func TestProductionReleaseRestoresStagedServiceTrafficWhenDeployFails(t *testing.T) {
-	directory := releaseDeployDirectory(t)
-	path, gcloudCapture, curlCapture := installReleaseFakes(t)
-	command := exec.Command(
-		"bash",
-		filepath.Join(directory, "deploy-production-release.sh"),
-	)
-	command.Env = append([]string{
-		"PATH=" + path,
-		"GCLOUD_CAPTURE=" + gcloudCapture,
-		"CURL_CAPTURE=" + curlCapture,
-		"GCLOUD_FAIL_DEPLOY_SERVICE=acuity-portal-api",
-	}, releaseEnvironment()...)
-	output, err := command.CombinedOutput()
-	if err == nil {
-		t.Fatal("release ignored a failed portal deployment")
+func TestProductionReleaseStagesBackendsTogetherBeforePromotingAny(t *testing.T) {
+	gcloudCapture, output, err := runRelease(t, "GCLOUD_REQUIRE_PARALLEL_STAGING=true")
+	if err != nil {
+		t.Fatalf("release with overlapping backend deploys: %v\n%s", err, output)
 	}
 	commands := capturedGcloudCommands(t, gcloudCapture)
-	assertCapturedCommand(t, commands, "run\tservices\tupdate-traffic\tacuity-portal-api",
-		"--to-revisions\tacuity-portal-api-old=100",
+	migrated := commandIndex(commands, "run\tjobs\texecute\tacuity-migrate")
+	workerPromoted := commandIndex(commands, "run\tworker-pools\tupdate-instance-split\tacuity-worker")
+	webDeployed := commandIndex(commands, "run\tdeploy\tacuity-web")
+	for _, target := range []string{"acuity-portal-api", "acuity-provider-ingress", "acuity-realtime", "acuity-worker"} {
+		deploy := "run\tdeploy\t" + target
+		if target == "acuity-worker" {
+			deploy = "run\tworker-pools\tdeploy\t" + target
+		}
+		started := commandIndex(commands, deploy)
+		finished := commandIndex(commands, "finished\t"+target)
+		if started <= migrated || finished < started || finished > workerPromoted {
+			t.Errorf("%s was not staged between migration and promotion:\n%s", target, strings.Join(commands, "\n"))
+		}
+		if target == "acuity-worker" {
+			continue
+		}
+		promoted := commandIndex(commands, "run\tservices\tupdate-traffic\t"+target)
+		if promoted < workerPromoted || promoted > webDeployed {
+			t.Errorf("%s was not promoted between the worker and web:\n%s", target, strings.Join(commands, "\n"))
+		}
+	}
+}
+
+func TestProductionReleaseRestoresTrafficAfterEveryStageSettlesWhenOneFails(t *testing.T) {
+	backends := []string{"acuity-portal-api", "acuity-provider-ingress", "acuity-realtime", "acuity-worker"}
+	for _, failed := range backends {
+		t.Run(failed, func(t *testing.T) {
+			gcloudCapture, output, err := runRelease(t,
+				"GCLOUD_REQUIRE_PARALLEL_STAGING=true",
+				"GCLOUD_FAIL_DEPLOY_SERVICE="+failed,
+			)
+			if err == nil {
+				t.Fatalf("release ignored a failed %s deployment", failed)
+			}
+			for _, expected := range []string{
+				"[" + failed + "] deploy of " + failed + " was refused\n",
+				"Release failed in stage_backend for: " + failed + ". ",
+			} {
+				if !strings.Contains(string(output), expected) {
+					t.Errorf("release output omits %q:\n%s", expected, output)
+				}
+			}
+			commands := capturedGcloudCommands(t, gcloudCapture)
+			firstRollback := commandIndex(commands, "run\tservices\tupdate-traffic\t")
+			for _, target := range backends {
+				if target != failed {
+					finished := commandIndex(commands, "finished\t"+target)
+					if finished < 0 || finished > firstRollback {
+						t.Errorf("rollback raced the %s deploy:\n%s", target, strings.Join(commands, "\n"))
+					}
+				}
+				if target == "acuity-worker" {
+					continue
+				}
+				prefix := "run\tservices\tupdate-traffic\t" + target
+				assertCapturedCommand(t, commands, prefix, "--to-revisions\t"+target+"-old=100")
+				first := commandIndex(commands, prefix)
+				if first >= 0 && commandIndex(commands[first+1:], prefix) >= 0 {
+					t.Errorf("%s traffic moved more than once:\n%s", target, strings.Join(commands, "\n"))
+				}
+			}
+			for _, forbidden := range []string{
+				"run\tworker-pools\tupdate-instance-split",
+				"run\tdeploy\tacuity-web",
+			} {
+				if commandIndex(commands, forbidden) >= 0 {
+					t.Errorf("release reached %q after %s failed:\n%s", forbidden, failed, strings.Join(commands, "\n"))
+				}
+			}
+		})
+	}
+}
+
+func TestProductionReleaseRestoresEveryBackendWhenOnePromotionFails(t *testing.T) {
+	gcloudCapture, output, err := runRelease(t,
+		"GCLOUD_FAIL_PROMOTE_REVISION=acuity-provider-ingress-release-1234",
 	)
-	if commandIndex(commands, "run\tdeploy\tacuity-provider-ingress") >= 0 {
-		t.Fatalf("release continued after portal failure:\n%s\n%s", strings.Join(commands, "\n"), output)
+	if err == nil {
+		t.Fatal("release ignored a failed ingress promotion")
+	}
+	if !strings.Contains(string(output), "Release failed in promote_service for: acuity-provider-ingress. ") {
+		t.Errorf("promotion error = %q", output)
+	}
+	commands := capturedGcloudCommands(t, gcloudCapture)
+	for _, service := range []string{"acuity-portal-api", "acuity-provider-ingress", "acuity-realtime"} {
+		assertCapturedCommand(t, commands, "run\tservices\tupdate-traffic\t"+service,
+			"--to-revisions\t"+service+"-old=100",
+		)
+	}
+	assertCapturedCommand(t, commands, "run\tworker-pools\tupdate-instance-split\tacuity-worker",
+		"--to-revisions\tacuity-worker-old=100",
+	)
+	if commandIndex(commands, "run\tdeploy\tacuity-web") >= 0 {
+		t.Fatalf("release deployed web after a failed promotion:\n%s", strings.Join(commands, "\n"))
 	}
 }
 
@@ -518,17 +595,48 @@ func installReleaseFakes(t *testing.T) (string, string, string) {
 	gcloud := `#!/bin/sh
 set -eu
 separator=
+line=
 for argument do
-  printf '%s%s' "$separator" "$argument" >>"$GCLOUD_CAPTURE"
+  line="$line$separator$argument"
   separator='	'
 done
-printf '\n' >>"$GCLOUD_CAPTURE"
+# One write per command keeps lines whole when the release runs commands at once.
+printf '%s\n' "$line" >>"$GCLOUD_CAPTURE"
 
-if [ -n "${GCLOUD_FAIL_DEPLOY_SERVICE:-}" ] &&
-  [ "$1" = run ] &&
-  [ "$2" = deploy ] &&
-  [ "$3" = "$GCLOUD_FAIL_DEPLOY_SERVICE" ]; then
+deploying=
+case "$*" in
+  "run deploy "*) deploying="$3" ;;
+  "run worker-pools deploy "*) deploying="$4" ;;
+esac
+# Hold each backend deploy until all four have started, then let the others
+# outlast a failing one.
+if [ "${GCLOUD_REQUIRE_PARALLEL_STAGING:-}" = true ] &&
+  [ -n "$deploying" ] && [ "$deploying" != acuity-web ]; then
+  attempts=0
+  while [ "$(grep -cE '^run	(worker-pools	)?deploy	acuity-(portal-api|provider-ingress|realtime|worker)	' "$GCLOUD_CAPTURE")" -lt 4 ]; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -gt 100 ]; then
+      echo "backend deploys did not overlap" >&2
+      exit 1
+    fi
+    sleep 0.1
+  done
+  if [ "$deploying" != "${GCLOUD_FAIL_DEPLOY_SERVICE:-}" ]; then
+    sleep 0.3
+    printf 'finished\t%s\n' "$deploying" >>"$GCLOUD_CAPTURE"
+  fi
+fi
+if [ -n "$deploying" ] && [ "$deploying" = "${GCLOUD_FAIL_DEPLOY_SERVICE:-}" ]; then
+  echo "deploy of $deploying was refused" >&2
   exit 1
+fi
+if [ -n "${GCLOUD_FAIL_PROMOTE_REVISION:-}" ]; then
+  case "$*" in
+    *"--to-revisions $GCLOUD_FAIL_PROMOTE_REVISION=100"*)
+      echo "promotion of $GCLOUD_FAIL_PROMOTE_REVISION was refused" >&2
+      exit 1
+      ;;
+  esac
 fi
 
 case "$*" in

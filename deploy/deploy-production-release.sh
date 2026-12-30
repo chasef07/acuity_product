@@ -423,40 +423,81 @@ smoke() {
     "$1" >/dev/null
 }
 
-stage_backend_services() {
-  for service in "${backend_services[@]}"; do
-    service_runtime "$service"
-    revision="$service-$DEPLOYMENT_ID"
-    touched_services+=("$service")
-    set -- gcloud run deploy "$service" \
-      --project "$PROJECT_ID" \
-      --region "$REGION" \
-      --image "$backend_digest" \
-      --revision-suffix "$DEPLOYMENT_ID" \
-      --no-traffic \
-      --cpu 1 \
-      --memory 512Mi \
-      --concurrency "$concurrency" \
-      --min "$minimum" \
-      --max "$maximum" \
-      --update-env-vars "$runtime_environment"
-    if [[ -n "$runtime_secrets" ]]; then
-      set -- "$@" --update-secrets "$runtime_secrets"
-    fi
-    if ((runtime_timeout > 0)); then
-      set -- "$@" --timeout "$runtime_timeout"
-    fi
-    set -- "$@" \
-      --startup-probe "httpGet.path=/health/live,httpGet.port=8080,timeoutSeconds=1,periodSeconds=2,failureThreshold=15" \
-      --readiness-probe "httpGet.path=/health/ready,httpGet.port=8080,timeoutSeconds=1,periodSeconds=2,failureThreshold=3" \
-      --quiet
-    "$@"
-    verify_service_revision "$revision" "$backend_digest"
+prefix_output() {
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    printf '[%s] %s\n' "$1" "$line"
   done
 }
 
+# Runs one action for several targets at once. It waits for all of them even
+# after a failure, so rollback never races a rollout that is still in flight.
+# Rollback belongs to the parent shell, so each child clears the ERR trap.
+run_in_parallel() {
+  local action="$1"
+  shift
+  local targets=("$@")
+  local pids=()
+  local failed=()
+  local index
+  local target
+  for target in "${targets[@]}"; do
+    {
+      trap - ERR
+      ("$action" "$target") 2>&1 | prefix_output "$target"
+    } &
+    pids+=("$!")
+  done
+  for index in "${!pids[@]}"; do
+    wait "${pids[$index]}" || failed+=("${targets[$index]}")
+  done
+  if ((${#failed[@]} > 0)); then
+    echo "Release failed in $action for: ${failed[*]}. See the lines with that prefix above." >&2
+    return 1
+  fi
+}
+
+stage_backend() {
+  if [[ "$1" == acuity-worker ]]; then
+    stage_worker
+  else
+    stage_service "$1"
+  fi
+}
+
+stage_service() {
+  local service="$1"
+  local revision
+  service_runtime "$service"
+  revision="$service-$DEPLOYMENT_ID"
+  set -- gcloud run deploy "$service" \
+    --project "$PROJECT_ID" \
+    --region "$REGION" \
+    --image "$backend_digest" \
+    --revision-suffix "$DEPLOYMENT_ID" \
+    --no-traffic \
+    --cpu 1 \
+    --memory 512Mi \
+    --concurrency "$concurrency" \
+    --min "$minimum" \
+    --max "$maximum" \
+    --update-env-vars "$runtime_environment"
+  if [[ -n "$runtime_secrets" ]]; then
+    set -- "$@" --update-secrets "$runtime_secrets"
+  fi
+  if ((runtime_timeout > 0)); then
+    set -- "$@" --timeout "$runtime_timeout"
+  fi
+  set -- "$@" \
+    --startup-probe "httpGet.path=/health/live,httpGet.port=8080,timeoutSeconds=1,periodSeconds=2,failureThreshold=15" \
+    --readiness-probe "httpGet.path=/health/ready,httpGet.port=8080,timeoutSeconds=1,periodSeconds=2,failureThreshold=3" \
+    --quiet
+  "$@"
+  verify_service_revision "$revision" "$backend_digest"
+}
+
 stage_worker() {
-  worker_revision="acuity-worker-$DEPLOYMENT_ID"
+  local worker_image
   gcloud run worker-pools deploy acuity-worker \
     --project "$PROJECT_ID" \
     --region "$REGION" \
@@ -478,12 +519,23 @@ stage_worker() {
     echo "$worker_revision does not use the expected immutable image." >&2
     return 1
   fi
+}
+
+promote_worker() {
   gcloud run worker-pools update-instance-split acuity-worker \
     --project "$PROJECT_ID" \
     --region "$REGION" \
     --to-revisions "$worker_revision=100" \
     --quiet
   worker_promoted=true
+}
+
+promote_service() {
+  gcloud run services update-traffic "$1" \
+    --project "$PROJECT_ID" \
+    --region "$REGION" \
+    --to-revisions "$1-$DEPLOYMENT_ID=100" \
+    --quiet
 }
 
 run_migration() {
@@ -503,16 +555,11 @@ run_migration() {
 }
 
 run_migration
-stage_backend_services
-stage_worker
-for service in "${backend_services[@]}"; do
-  revision="$service-$DEPLOYMENT_ID"
-  gcloud run services update-traffic "$service" \
-    --project "$PROJECT_ID" \
-    --region "$REGION" \
-    --to-revisions "$revision=100" \
-    --quiet
-done
+worker_revision="acuity-worker-$DEPLOYMENT_ID"
+touched_services+=("${backend_services[@]}")
+run_in_parallel stage_backend "${backend_services[@]}" acuity-worker
+promote_worker
+run_in_parallel promote_service "${backend_services[@]}"
 
 worker_ready="$(
   gcloud run worker-pools describe acuity-worker \
