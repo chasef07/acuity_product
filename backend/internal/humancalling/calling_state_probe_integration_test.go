@@ -480,7 +480,7 @@ func TestCallingStateProbeUsesTheChangeIndex(t *testing.T) {
 		INSERT INTO human_calling_calls (
 			practice_id, location_id, direction, entry_point, terminal_outcome, ended_at, changed_xid
 		)
-		SELECT $1, $2, 'INBOUND', 'STANDALONE', 'RESOLVED', now(), n::text::xid8
+		SELECT $1, $2, 'INBOUND', 'STANDALONE', 'RESOLVED', now(), (n % 500)::text::xid8
 		FROM generate_series(1, 10000) n
 	`, fixture.authorization.Practice.ID, fixture.authorization.Locations[0].ID)
 	fixture.exec(`ANALYZE human_calling_calls`)
