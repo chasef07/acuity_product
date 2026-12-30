@@ -74,7 +74,18 @@ jobs:
       - name: Set up Google Cloud CLI
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
 
+      # Merging a release pull request changes only version files, so staging has
+      # usually passed on the same code already. Re-running the job always deploys.
+      - name: Check whether staging already runs this code
+        id: check
+        if: github.run_attempt == 1
+        continue-on-error: true
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: ./deploy/staging-release-needed.sh >>"$GITHUB_OUTPUT"
+
       - name: Build and release the verified commit to staging
+        if: steps.check.outputs.needed != 'false'
         env:
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |

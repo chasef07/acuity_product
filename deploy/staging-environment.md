@@ -1,7 +1,7 @@
 # Staging environment
 
 Staging is the `acuity-health-staging` GCP project, which receives every merge
-to `main`.
+to `main` that changes more than version files.
 Production still deploys only when release-please creates a release. Both use
 `cloudbuild.release.yaml` and `deploy-production-release.sh`.
 
@@ -84,6 +84,15 @@ to `main` to `acuity-health-staging` with `_RELEASE_ENVIRONMENT=staging`.
 Production deploys a release only after that job passes. The staging job uses
 literal project, identity, and URL values rather than `vars`, because a missing
 staging variable would fall back to the repository's production value.
+
+Merging a release pull request changes only version files, so its staging job
+normally finds the same code already released there and passes without building
+it again. `staging-release-needed.sh` decides this. It skips the release only
+when staging's newest Cloud Build passed and its commit differs from this one by
+nothing but `CHANGELOG.md`, `version.txt`, `.release-please-manifest.json`, and
+the `version` in `web/package.json`. Anything else deploys, including a failed
+lookup. The job still waits its turn behind a running staging release, so it
+judges the finished result. To force a staging deploy, re-run the job.
 
 After a release passes, the job scales staging to zero, because it is idle
 between releases. The services start again on the first request, which is slower
