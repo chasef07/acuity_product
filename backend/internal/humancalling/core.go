@@ -456,6 +456,7 @@ type Module struct {
 	tokenKey    []byte
 	playbackKey []byte
 	observer    observability.Observer
+	validations callingStateValidations
 }
 
 func New(

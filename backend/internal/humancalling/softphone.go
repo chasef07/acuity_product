@@ -277,7 +277,7 @@ func loadCurrentCallCapacity(
 	subject string,
 	state *SoftphoneState,
 ) error {
-	if err := scanOccupiedCall(
+	if _, err := scanOccupiedCall(
 		querier.QueryRow(ctx, occupiedCallQuery("$2"), subject, state.SessionID), state,
 	); err != nil {
 		return err
@@ -285,12 +285,18 @@ func loadCurrentCallCapacity(
 	return scanPendingOutcomeCall(querier.QueryRow(ctx, pendingOutcomeCallQuery, subject), state)
 }
 
-func queueLeasedCallCapacity(batch *pgx.Batch, subject string, state *SoftphoneState) {
+func queueLeasedCallCapacity(
+	batch *pgx.Batch,
+	subject string,
+	state *SoftphoneState,
+	occupied *bool,
+) {
 	batch.Queue(occupiedCallQuery(`(
 		SELECT lease.session_id FROM human_calling_softphone_leases lease
 		WHERE lease.user_subject = $1
-	)`), subject).QueryRow(func(row pgx.Row) error {
-		return scanOccupiedCall(row, state)
+	)`), subject).QueryRow(func(row pgx.Row) (err error) {
+		*occupied, err = scanOccupiedCall(row, state)
+		return err
 	})
 	batch.Queue(pendingOutcomeCallQuery, subject).QueryRow(func(row pgx.Row) error {
 		return scanPendingOutcomeCall(row, state)
@@ -352,15 +358,15 @@ var pendingOutcomeCallQuery = `
 		), '')
 	`
 
-func scanOccupiedCall(row pgx.Row, state *SoftphoneState) error {
+func scanOccupiedCall(row pgx.Row, state *SoftphoneState) (bool, error) {
 	var globallyOccupied bool
 	if err := row.Scan(&state.ActiveCallID, &globallyOccupied); err != nil {
-		return fmt.Errorf("read occupied Call: %w", err)
+		return false, fmt.Errorf("read occupied Call: %w", err)
 	}
 	if globallyOccupied {
 		state.Available = false
 	}
-	return nil
+	return globallyOccupied, nil
 }
 
 func scanPendingOutcomeCall(row pgx.Row, state *SoftphoneState) error {

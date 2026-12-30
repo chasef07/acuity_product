@@ -173,6 +173,10 @@ Go bindings and the TypeScript client are generated from it, not edited by hand.
    own `human_calling_calls.version` and the `calling` hint, so writers lock the
    Call before writing its CallLegs, commands, transfers, voicemails, or
    recordings, and never set the version or send the hint themselves.
+   The same triggers stamp `changed_xid` on the Call. An idle softphone poll
+   whose ETag this instance already served runs one query against that stamp,
+   the lease, and the actor's access, and skips the full read when none
+   changed. A new input to Calling state must be covered by that query.
 
 ## Local development
 
