@@ -12,6 +12,7 @@ import (
 )
 
 type releaseWorkflowStep struct {
+	ID              string            `yaml:"id"`
 	If              string            `yaml:"if"`
 	With            map[string]string `yaml:"with"`
 	Run             string            `yaml:"run"`
@@ -131,5 +132,132 @@ func TestStagingScalesToZeroOnlyAfterItsReleasePasses(t *testing.T) {
 	}
 	if got := capturedGcloudCommands(t, gcloudCapture); !slices.Equal(got, want) {
 		t.Errorf("scale-down commands:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestStagingSkipsOnlyTheReleaseStepAndOnlyWhenTheCheckSaysSo(t *testing.T) {
+	for _, step := range readReleaseWorkflowJobs(t)["staging"].Steps {
+		switch {
+		case step.ID == "check":
+			if step.If != "github.run_attempt == 1" {
+				t.Errorf("staging check runs on %q, want a re-run to always deploy", step.If)
+			}
+			if !step.ContinueOnError {
+				t.Error("a broken staging check would block the release instead of deploying")
+			}
+			if step.Run != `./deploy/staging-release-needed.sh >>"$GITHUB_OUTPUT"` {
+				t.Errorf("staging check runs %q", step.Run)
+			}
+		case strings.Contains(step.Run, "gcloud builds submit"):
+			if step.If != "steps.check.outputs.needed != 'false'" {
+				t.Errorf("staging releases on %q, want every case the check does not clear", step.If)
+			}
+		case step.If != "":
+			t.Errorf("staging step %q is conditional on %q", step.Run, step.If)
+		}
+	}
+}
+
+func TestStagingReleaseIsSkippedOnlyForVersionFilesOnAPassingBuild(t *testing.T) {
+	const packageJSON = `{"name":"web","version":"1.0.0","dependencies":{"next":"1"}}`
+	for _, test := range []struct {
+		name    string
+		changes map[string]string
+		build   string
+		want    string
+	}{
+		{name: "release commit", changes: map[string]string{
+			"CHANGELOG.md": "1.1.0", "version.txt": "1.1.0", ".release-please-manifest.json": "1.1.0",
+			"web/package.json": strings.Replace(packageJSON, "1.0.0", "1.1.0", 1),
+		}, want: "needed=false"},
+		{name: "same commit", want: "needed=false"},
+		{name: "code beside version files", changes: map[string]string{"version.txt": "1.1.0", "backend/main.go": "new"}, want: "needed=true"},
+		{name: "version file name in another directory", changes: map[string]string{"backend/version.txt": "1.1.0"}, want: "needed=true"},
+		{name: "code renamed to a version file", changes: map[string]string{"backend/main.go": "", "CHANGELOG.md": "old"}, want: "needed=true"},
+		{name: "dependency change", changes: map[string]string{"web/package.json": strings.Replace(packageJSON, `"next":"1"`, `"next":"2"`, 1)}, want: "needed=true"},
+		{name: "unreadable package file", changes: map[string]string{"web/package.json": "{"}, want: "needed=true"},
+		{name: "deleted package file", changes: map[string]string{"web/package.json": ""}, want: "needed=true"},
+		{name: "failed build", build: "FAILURE\tstaging\tSTAGED", want: "needed=true"},
+		{name: "unfinished build", build: "WORKING\tstaging\tSTAGED", want: "needed=true"},
+		{name: "production build", build: "SUCCESS\tproduction\tSTAGED", want: "needed=true"},
+		{name: "other build", build: "SUCCESS\t\t", want: "needed=true"},
+		{name: "unknown commit", build: "SUCCESS\tstaging\t" + strings.Repeat("0", 40), want: "needed=true"},
+		{name: "no builds", build: "NONE", want: "needed=true"},
+		{name: "failed lookup", build: "ERROR", want: "needed=true"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repository := t.TempDir()
+			git := func(arguments ...string) string {
+				t.Helper()
+				command := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false"}, arguments...)...)
+				command.Dir = repository
+				output, err := command.CombinedOutput()
+				if err != nil {
+					t.Fatalf("git %v: %v\n%s", arguments, err, output)
+				}
+				return strings.TrimSpace(string(output))
+			}
+			commit := func(files map[string]string) string {
+				t.Helper()
+				for name, content := range files {
+					path := filepath.Join(repository, name)
+					if content == "" {
+						if err := os.Remove(path); err != nil {
+							t.Fatal(err)
+						}
+						continue
+					}
+					if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				git("add", "--all")
+				git("commit", "--quiet", "--allow-empty", "--message", "change")
+				return git("rev-parse", "HEAD")
+			}
+			git("init", "--quiet")
+			staged := commit(map[string]string{
+				"CHANGELOG.md": "1.0.0", "version.txt": "1.0.0", ".release-please-manifest.json": "1.0.0",
+				"web/package.json": packageJSON, "backend/main.go": "old",
+			})
+			release := staged
+			if test.changes != nil {
+				release = commit(test.changes)
+			}
+
+			build := test.build
+			if build == "" {
+				build = "SUCCESS\tstaging\tSTAGED"
+			}
+			fakes := t.TempDir()
+			gcloud := `#!/bin/sh
+case "$*" in
+  "builds list --project=acuity-health-staging --region=us-east1 --sort-by=~createTime --limit=1 --format="*) ;;
+  *) exit 2 ;;
+esac
+[ "$NEWEST_BUILD" != ERROR ] || exit 1
+[ "$NEWEST_BUILD" = NONE ] || printf '%s\n' "$NEWEST_BUILD"
+`
+			if err := os.WriteFile(filepath.Join(fakes, "gcloud"), []byte(gcloud), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			command := exec.Command(filepath.Join(releaseDeployDirectory(t), "staging-release-needed.sh"))
+			command.Dir = repository
+			command.Env = append(os.Environ(),
+				"PATH="+fakes+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"RELEASE_SHA="+release,
+				"NEWEST_BUILD="+strings.ReplaceAll(build, "STAGED", staged),
+			)
+			output, err := command.Output()
+			if err != nil {
+				t.Fatalf("staging check must never fail the job: %v", err)
+			}
+			if got := strings.TrimSpace(string(output)); got != test.want {
+				t.Errorf("staging check printed %q, want %q", got, test.want)
+			}
+		})
 	}
 }
