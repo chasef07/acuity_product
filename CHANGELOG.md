@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.12.1](https://github.com/chasef07/acuity_product/compare/v3.12.0...v3.12.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **web:** update better-auth to 1.7.16 and es-toolkit to 1.53.1 ([#714](https://github.com/chasef07/acuity_product/issues/714)) ([a79da40](https://github.com/chasef07/acuity_product/commit/a79da40fb1c74b3329859dcee13e7b0877679b47))
+
+
+### Performance Improvements
+
+* **deploy:** roll out backend services in parallel ([#717](https://github.com/chasef07/acuity_product/issues/717)) ([7fe20dc](https://github.com/chasef07/acuity_product/commit/7fe20dc05518f83130dd5edf64756beb145928a4))
+
 ## [3.12.0](https://github.com/chasef07/acuity_product/compare/v3.11.6...v3.12.0) (2026-12-20)
 
 
