@@ -935,6 +935,31 @@ func (m *Module) QueueOperationalPracticeIDs(batch *pgx.Batch, identity Identity
 	})
 }
 
+const OperationalAccessDigest = `md5(jsonb_build_array(
+		(SELECT jsonb_agg(jsonb_build_array(operator.email, operator.user_subject) ORDER BY operator.id)
+			FROM access_platform_operators operator
+			WHERE operator.user_subject = $1 OR operator.email = $2),
+		(SELECT jsonb_agg(jsonb_build_array(
+				membership.id, membership.practice_id, membership.role, membership.location_scope
+			) ORDER BY membership.id)
+			FROM access_memberships membership
+			WHERE membership.user_subject = $1 AND membership.revoked_at IS NULL),
+		(SELECT jsonb_agg(jsonb_build_array(allowed.membership_id, allowed.location_id)
+				ORDER BY allowed.membership_id, allowed.location_id)
+			FROM access_membership_locations allowed
+			JOIN access_memberships membership ON membership.id = allowed.membership_id
+			WHERE membership.user_subject = $1 AND membership.revoked_at IS NULL),
+		(SELECT jsonb_agg(jsonb_build_array(practice.id, practice.name) ORDER BY practice.id)
+			FROM access_practices practice),
+		(SELECT jsonb_agg(jsonb_build_array(location.id, location.practice_id, location.name)
+				ORDER BY location.id)
+			FROM access_locations location)
+	)::text)`
+
+func OperationalAccessDigestArguments(identity Identity) (subject string, email string) {
+	return identity.Subject, normalizeEmail(identity.Email)
+}
+
 func (m *Module) DiscoverActor(ctx context.Context, identity Identity) (Discovery, error) {
 	if !identity.EmailVerified || strings.TrimSpace(identity.Subject) == "" {
 		return Discovery{}, ErrDenied

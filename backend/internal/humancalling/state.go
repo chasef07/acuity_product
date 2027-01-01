@@ -23,6 +23,12 @@ func callingScopeCoversLocation(scopeAlias, locationExpr string) string {
 	)`
 }
 
+const operationalPracticesQuery = `
+	SELECT operational_scope.practice_id
+	FROM access_operational_scopes operational_scope
+	WHERE operational_scope.user_subject = $1
+`
+
 func staffMayTakeCall(scopeAlias, directionExpr string) string {
 	return `(` + directionExpr + ` = 'OUTBOUND'
 		OR ` + scopeAlias + `.role = 'STAFF'
@@ -79,13 +85,31 @@ func (m *Module) ReadCallingStateConditionally(
 	if identity.Subject == "" || !identity.EmailVerified {
 		return CallingState{}, false, ErrDenied
 	}
-	state, err := m.readCallingState(ctx, identity)
+	now := m.now()
+	validation, found := m.validations.load(identity, ifNoneMatch, now)
+	if found {
+		inputs, unchanged, err := m.probeCallingState(ctx, identity, validation.inputs, now)
+		if err != nil {
+			return CallingState{}, false, err
+		}
+		if unchanged {
+			validation.inputs = inputs
+			m.validations.store(identity, validation)
+			return CallingState{ETag: validation.etag}, true, nil
+		}
+	}
+	state, inputs, quiet, err := m.readCallingState(ctx, identity, now)
 	if err != nil {
 		return CallingState{}, false, err
 	}
 	state.ETag, err = callingStateETag(state)
 	if err != nil {
 		return CallingState{}, false, err
+	}
+	if quiet {
+		m.validations.store(identity, callingStateValidation{
+			etag: state.ETag, inputs: inputs, readAt: now,
+		})
 	}
 	if ifNoneMatch == state.ETag {
 		return CallingState{ETag: state.ETag}, true, nil
@@ -110,46 +134,33 @@ func withoutVolatileFields(state CallingState) CallingState {
 func (m *Module) readCallingState(
 	ctx context.Context,
 	identity access.Identity,
-) (CallingState, error) {
+	now time.Time,
+) (CallingState, callingStateInputs, bool, error) {
 	staffSubject := identity.Subject
 	tx, err := m.database.BeginTx(ctx, pgx.TxOptions{
 		IsoLevel:   pgx.RepeatableRead,
 		AccessMode: pgx.ReadOnly,
 	})
 	if err != nil {
-		return CallingState{}, fmt.Errorf("begin Calling state read: %w", err)
+		return CallingState{}, callingStateInputs{}, false, fmt.Errorf("begin Calling state read: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	state := CallingState{Ringing: []RingingCallLeg{}, Transfers: []StaffTransfer{}}
-	leased := true
 	var practiceIDs []string
 	batch := &pgx.Batch{}
 	m.access.QueueOperationalPracticeIDs(batch, identity, &practiceIDs)
-	batch.Queue(`
-		SELECT session_id, lease_expires_at,
-			lease_expires_at > $2,
-			(desired_available AND registered AND microphone_ready
-				AND audio_ready AND session_healthy
-				AND lease_expires_at > $2)
-		FROM human_calling_softphone_leases
-		WHERE user_subject = $1
-	`, staffSubject, m.now()).QueryRow(func(row pgx.Row) error {
-		err := row.Scan(
-			&state.Softphone.SessionID,
-			&state.Softphone.LeaseExpiresAt,
-			&state.Softphone.Owner,
-			&state.Softphone.Available,
-		)
-		if errors.Is(err, pgx.ErrNoRows) {
-			leased = false
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("read Calling lease state: %w", err)
-		}
-		return nil
+	var inputs callingStateInputs
+	subject, email := access.OperationalAccessDigestArguments(identity)
+	batch.Queue(callingStateInputsQuery("true"), subject, email, now).QueryRow(func(row pgx.Row) error {
+		var err error
+		inputs, state.Softphone.LeaseExpiresAt, _, err = scanCallingStateInputs(row)
+		state.Softphone.SessionID = inputs.sessionID
+		state.Softphone.Owner = inputs.owner
+		state.Softphone.Available = inputs.available
+		return err
 	})
-	queueLeasedCallCapacity(batch, staffSubject, &state.Softphone)
+	var occupied bool
+	queueLeasedCallCapacity(batch, staffSubject, &state.Softphone, &occupied)
 
 	batch.Queue(`
 		SELECT call.id::text, leg.id::text, call.practice_id::text,
@@ -261,16 +272,19 @@ func (m *Module) readCallingState(
 	})
 
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
-		return CallingState{}, fmt.Errorf("read Calling state: %w", err)
+		return CallingState{}, callingStateInputs{}, false, fmt.Errorf("read Calling state: %w", err)
 	}
 	if len(practiceIDs) == 0 {
-		return CallingState{}, ErrDenied
+		return CallingState{}, callingStateInputs{}, false, ErrDenied
 	}
-	if !leased {
+	quiet := !occupied && state.Softphone.PendingOutcomeCallID == "" &&
+		len(state.Ringing) == 0 && state.Bridged == nil &&
+		state.Disposition == nil && len(state.Transfers) == 0
+	if !inputs.leased {
 		state = CallingState{Ringing: []RingingCallLeg{}, Transfers: []StaffTransfer{}}
 	}
 	state.PracticeIDs = practiceIDs
-	return state, nil
+	return state, inputs, quiet, nil
 }
 
 func staffStateCallQuery(predicate string) string {

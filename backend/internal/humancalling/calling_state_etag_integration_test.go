@@ -26,6 +26,14 @@ func observeCallingState(
 ) callingStateObservation {
 	t.Helper()
 	ctx := context.Background()
+	var conditionallyNotModified bool
+	if previous != nil {
+		var err error
+		_, conditionallyNotModified, err = calling.ReadCallingStateConditionally(ctx, identity, previous.state.ETag)
+		if err != nil {
+			t.Fatalf("%s: conditional Calling state: %v", name, err)
+		}
+	}
 	state, notModified, err := calling.ReadCallingStateConditionally(ctx, identity, "")
 	if err != nil || notModified {
 		t.Fatalf("%s: full Calling state notModified=%t err=%v", name, notModified, err)
@@ -41,14 +49,10 @@ func observeCallingState(
 	if previous == nil {
 		return current
 	}
-	_, notModified, err = calling.ReadCallingStateConditionally(ctx, identity, previous.state.ETag)
-	if err != nil {
-		t.Fatalf("%s: conditional Calling state: %v", name, err)
-	}
 	unchanged := current.body == previous.body
-	if notModified != unchanged || (current.state.ETag == previous.state.ETag) != unchanged {
+	if conditionallyNotModified != unchanged || (current.state.ETag == previous.state.ETag) != unchanged {
 		t.Errorf("%s: body unchanged=%t, notModified=%t, ETag unchanged=%t",
-			name, unchanged, notModified, current.state.ETag == previous.state.ETag)
+			name, unchanged, conditionallyNotModified, current.state.ETag == previous.state.ETag)
 	}
 	return current
 }
