@@ -14,6 +14,7 @@ import {
 import { AcuityMark } from "@/components/acuity-mark"
 import { PortalSignInTrigger } from "@/components/auth/sign-in-dialog"
 
+import { WorkWithUsLink } from "./work-with-us-link"
 import styles from "./enterprise-site.module.css"
 
 type NavigationLink = { href: string; label: string; description: string }
@@ -298,9 +299,9 @@ export function SiteNavigation({
 
       <div className={styles.headerActions} onPointerEnter={fromMouse(() => setOpenGroup(null))}>
         <PortalSignInTrigger className={styles.portalLink} />
-        <Link className={styles.workLink} href="/work-with-us">
+        <WorkWithUsLink className={styles.workLink}>
           Build with us
-        </Link>
+        </WorkWithUsLink>
         <button
           type="button"
           className={styles.menuButton}
@@ -353,9 +354,9 @@ export function SiteNavigation({
             )}
           </ul>
           <div className={styles.mobileActions}>
-            <Link className={styles.darkButton} href="/work-with-us" onClick={closeAll}>
+            <WorkWithUsLink className={styles.darkButton} onClick={closeAll}>
               Build with us
-            </Link>
+            </WorkWithUsLink>
             <PortalSignInTrigger className={styles.mobileSignIn} />
           </div>
         </nav>
