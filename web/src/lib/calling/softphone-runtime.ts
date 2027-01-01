@@ -390,8 +390,11 @@ const hiddenRefreshMilliseconds = 8_000
 const hintedIdleRefreshMilliseconds = 10_000
 const callingHintSpacingMilliseconds = 500
 const fastRefreshMilliseconds = 250
-const heartbeatMinimumMilliseconds = 3_500
-const heartbeatMaximumMilliseconds = 4_000
+const heartbeatMinimumMilliseconds = 5_250
+const heartbeatMaximumMilliseconds = 5_750
+const heartbeatRequestTimeoutMilliseconds = 4_000
+const heartbeatFreshRetryMaximumMilliseconds = 2_000
+const readinessGraceMilliseconds = 15_000
 const mediaEffectTimeoutMessage =
   "Call audio did not respond. Reconnect calling and try again."
 
@@ -450,9 +453,15 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
   let ownershipConnectOwed = false
   let temporaryFailures = 0
   let heartbeatFailures = 0
+  let readinessAttemptedAt = 0
+  let readinessConfirmedAt = Number.NEGATIVE_INFINITY
   let readinessInFlight: Promise<void> | undefined
   let requestedReadiness:
-    | { body: CallingReadinessRequest; operation: Operation }
+    | {
+        body: CallingReadinessRequest
+        operation: Operation
+        timeoutMilliseconds: number
+      }
     | undefined
   const readinessCommits = new Set<{ confirmed: boolean }>()
   let readinessFailClosed = false
@@ -1514,37 +1523,74 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
     advanceRefresh(callingHintDelay())
   }
 
-  function scheduleHeartbeat(delay = heartbeatDelayMilliseconds) {
+  function nextHeartbeatDelay() {
+    if (readinessConfirmedAt !== readinessAttemptedAt) {
+      return heartbeatDelayMilliseconds
+    }
+    const elapsed = Math.max(0, clock.now - readinessConfirmedAt)
+    return Math.max(0, heartbeatDelayMilliseconds - elapsed)
+  }
+
+  function heartbeatRetryDelay() {
+    const backoff = temporaryRetryDelay(heartbeatFailures, 8_000)
+    if (clock.now - readinessConfirmedAt >= readinessGraceMilliseconds) {
+      return backoff
+    }
+    const elapsed = Math.max(0, clock.now - readinessAttemptedAt)
+    return Math.max(
+      0,
+      Math.min(backoff, heartbeatFreshRetryMaximumMilliseconds) - elapsed,
+    )
+  }
+
+  function scheduleHeartbeat(delay = nextHeartbeatDelay()) {
     if (stopped || accessBlocked || !snapshot.lease?.owner) return
     if (heartbeatTimer !== undefined) clock.clearTimeout(heartbeatTimer)
     heartbeatTimer = clock.setTimeout(() => {
       heartbeatTimer = undefined
-      void (async () => {
-        if (
-          snapshot.availabilityIntent &&
-          snapshot.readiness.mediaState === "unavailable"
-        ) {
-          await connectMedia()
-        }
-        await commitReadiness(true, false, "silent")
-      })().finally(() => {
-        heartbeatFailures =
-          operations.get("readiness")?.failure?.kind === "temporary-request"
-            ? heartbeatFailures + 1
-            : 0
-        scheduleHeartbeat(
-          heartbeatFailures
-            ? temporaryRetryDelay(heartbeatFailures, 8_000)
-            : heartbeatDelayMilliseconds,
-        )
-      })
+      void runHeartbeat()
     }, delay)
+  }
+
+  async function runHeartbeat(): Promise<void> {
+    try {
+      if (
+        snapshot.availabilityIntent &&
+        snapshot.readiness.mediaState === "unavailable"
+      ) {
+        await connectMedia()
+      }
+      await commitReadiness(
+        true,
+        false,
+        "silent",
+        heartbeatFailures
+          ? backendRequestTimeoutMilliseconds
+          : heartbeatRequestTimeoutMilliseconds,
+      )
+    } finally {
+      heartbeatFailures =
+        operations.get("readiness")?.failure?.kind === "temporary-request"
+          ? heartbeatFailures + 1
+          : 0
+      const delay = heartbeatFailures ? heartbeatRetryDelay() : nextHeartbeatDelay()
+      if (heartbeatFailures && delay === 0) retryHeartbeatNow()
+      else scheduleHeartbeat(delay)
+    }
+  }
+
+  function retryHeartbeatNow() {
+    if (stopped || accessBlocked || !snapshot.lease?.owner) return
+    if (heartbeatTimer !== undefined) clock.clearTimeout(heartbeatTimer)
+    heartbeatTimer = undefined
+    void runHeartbeat()
   }
 
   function queueReadiness(
     permitAvailability: boolean,
     forceUnregistered = false,
     pendingVisibility: "visible" | "silent" = "visible",
+    timeoutMilliseconds = backendRequestTimeoutMilliseconds,
   ) {
     const previous = operations.get("readiness")
     const technicallyReady =
@@ -1580,17 +1626,23 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
         Boolean(live(previous) && previous.pending),
       keepFailure: true,
     })
-    requestedReadiness = { body, operation }
+    requestedReadiness = { body, operation, timeoutMilliseconds }
   }
 
   async function commitReadiness(
     permitAvailability = true,
     forceUnregistered = false,
     pendingVisibility: "visible" | "silent" = "visible",
+    timeoutMilliseconds = backendRequestTimeoutMilliseconds,
   ) {
     const commit = { confirmed: false }
     readinessCommits.add(commit)
-    queueReadiness(permitAvailability, forceUnregistered, pendingVisibility)
+    queueReadiness(
+      permitAvailability,
+      forceUnregistered,
+      pendingVisibility,
+      timeoutMilliseconds,
+    )
     await drainReadiness()
     readinessCommits.delete(commit)
     return commit.confirmed
@@ -1604,16 +1656,24 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
     }
     const operation = (async () => {
       while (!stopped && requestedReadiness) {
-        const { body, operation: readiness } = requestedReadiness
+        const {
+          body,
+          operation: readiness,
+          timeoutMilliseconds,
+        } = requestedReadiness
         const covered = [...readinessCommits]
         requestedReadiness = undefined
+        const attemptedAt = clock.now
+        readinessAttemptedAt = attemptedAt
         try {
           const lease = leaseForSession(
-            await backendRequest((signal) =>
-              options.backend.writeReadiness(body, signal),
+            await backendRequest(
+              (signal) => options.backend.writeReadiness(body, signal),
+              timeoutMilliseconds,
             ),
             options.sessionID,
           )
+          readinessConfirmedAt = attemptedAt
           for (const commit of covered) commit.confirmed = true
           if (!live(readiness)) continue
           const visibleLease = accessBlocked
@@ -2384,6 +2444,8 @@ export function createSoftphoneRuntime(options: RuntimeOptions): SoftphoneRuntim
         authoritativeRingingMedia.clear()
         temporaryFailures = 0
         heartbeatFailures = 0
+        readinessAttemptedAt = 0
+        readinessConfirmedAt = Number.NEGATIVE_INFINITY
         for (const request of backendRequests) request.abort()
         unsubscribeVisibility?.()
         unsubscribeVisibility = undefined

@@ -699,7 +699,7 @@ test("a temporarily unavailable media credential retries without losing availabi
   assert.equal(runtime.getSnapshot().failure?.recoverable, true)
   assert.equal(backend.readinessWrites.length, 0)
 
-  await clock.advance(4_000)
+  await clock.advance(6_000)
 
   assert.equal(attempts, 2)
   assert.equal(media.connects, 1)
@@ -972,7 +972,7 @@ test("temporary heartbeat failures back off before retrying readiness", async ()
 
   assert.equal(runtime.getSnapshot().failure?.kind, "temporary-request")
   const failureGaps = gapsFrom(writesAt)
-  const expectedGaps = [500, 1_000, 2_000, 4_000, 8_000, 8_000]
+  const expectedGaps = [500, 1_000, 2_000, 2_000, 2_000, 2_000, 2_000, 8_000]
   assert.ok(
     failureGaps.length === expectedGaps.length &&
       failureGaps.every((gap, index) => gap >= expectedGaps[index]! && gap < expectedGaps[index]! + 100),
@@ -986,8 +986,124 @@ test("temporary heartbeat failures back off before retrying readiness", async ()
   assert.equal(runtime.getSnapshot().failure, undefined)
   const recoveredGaps = gapsFrom(writesAt.slice(recoveredFrom))
   assert.ok(recoveredGaps.length > 0)
-  assert.ok(recoveredGaps.every((gap) => gap >= 3_500 && gap <= 4_100))
+  assert.ok(recoveredGaps.every((gap) => gap >= 5_250 && gap <= 5_800))
   await runtime.stop()
+})
+
+type HeartbeatReply = { latency: number; fails?: boolean }
+
+async function longestReadinessGap(
+  sessionID: string,
+  reply: (heartbeat: number, sinceFirst: number) => HeartbeatReply,
+  timerStep = 1,
+) {
+  const clock = new ManualClock()
+  const steppedClock: SoftphoneClock = {
+    get now() {
+      return clock.now
+    },
+    setTimeout: (callback, milliseconds) =>
+      clock.setTimeout(
+        callback,
+        Math.ceil((clock.now + milliseconds) / timerStep) * timerStep - clock.now,
+      ),
+    clearTimeout: (id) => clock.clearTimeout(id),
+  }
+  const backend = new DeterministicBackend()
+  backend.lease = lease({ owner: true, sessionId: sessionID })
+  backend.state = callingState({ softphone: backend.lease })
+  const runtime = createSoftphoneRuntime({
+    sessionID,
+    backend,
+    media: new DeterministicMedia(),
+    microphone: readyMicrophone(),
+    availabilityIntent: true,
+    clock: steppedClock,
+    visibility: visible(),
+  })
+  await runtime.start()
+  assert.equal(backend.readinessWrites.at(-1)?.available, true)
+  let stampedAt = clock.now
+  let longestGap = 0
+  let heartbeats = 0
+  let firstAt: number | undefined
+  let inFlight = 0
+  let mostInFlight = 0
+  backend.writeReadinessHandler = (input, signal) => {
+    const arrivedAt = clock.now
+    firstAt ??= arrivedAt
+    const { latency, fails } = reply(heartbeats, arrivedAt - firstAt)
+    heartbeats += 1
+    inFlight += 1
+    mostInFlight = Math.max(mostInFlight, inFlight)
+    assert.equal(input.available, true)
+    return new Promise((resolve, reject) => {
+      let open = true
+      const finish = (settle: () => void) => {
+        if (!open) return
+        open = false
+        inFlight -= 1
+        settle()
+      }
+      signal?.addEventListener("abort", () => finish(() => undefined), { once: true })
+      clock.setTimeout(() => finish(() => {
+        if (fails) {
+          reject(new SoftphoneAdapterError("temporary-request", "Readiness unavailable.", true))
+          return
+        }
+        longestGap = Math.max(longestGap, clock.now - stampedAt)
+        stampedAt = arrivedAt
+        resolve({ ...backend.lease, available: input.available })
+      }), latency)
+    })
+  }
+  await clock.settle(120_000)
+  longestGap = Math.max(longestGap, clock.now - stampedAt)
+  assert.equal(mostInFlight, 1)
+  await runtime.stop()
+  return { longestGap, heartbeats }
+}
+
+test("a ready operator stays inside the readiness grace through a slow or failed heartbeat", async (context) => {
+  const hang = { latency: 60_000 }
+  const scenarios: Record<
+    string,
+    (heartbeat: number, sinceFirst: number) => HeartbeatReply
+  > = {
+    "a heartbeat hangs and its retry is slow": (heartbeat) =>
+      heartbeat === 0 ? hang : { latency: heartbeat === 1 ? 4_900 : 100 },
+    "a slow heartbeat precedes one that hangs and a slow retry": (heartbeat) =>
+      heartbeat === 1 ? hang : { latency: heartbeat < 3 ? (heartbeat ? 4_900 : 3_900) : 100 },
+    "a heartbeat fails late and its retry is slow": (heartbeat) =>
+      ({ latency: heartbeat === 0 ? 3_900 : heartbeat === 1 ? 4_900 : 100, fails: heartbeat === 0 }),
+    "every heartbeat is slower than its first timeout": () => ({ latency: 4_500 }),
+    "heartbeats fail fast for five seconds and then recover slowly": (_, sinceFirst) =>
+      sinceFirst < 5_000
+        ? { latency: 50, fails: true }
+        : { latency: sinceFirst < 10_000 ? 1_500 : 100 },
+  }
+  for (const [name, reply] of Object.entries(scenarios)) {
+    await context.test(name, async () => {
+      for (let session = 0; session < 20; session += 1) {
+        for (const timerStep of [1, 1_000]) {
+          const { longestGap } = await longestReadinessGap(
+            `session-${session * 37}`,
+            reply,
+            timerStep,
+          )
+          assert.ok(longestGap < 15_000, `gap ${longestGap} with ${timerStep} ms timers`)
+        }
+      }
+    })
+  }
+})
+
+test("a healthy ready operator writes readiness at most every five and a quarter seconds", async () => {
+  for (const latency of [0, 300, 3_000]) {
+    const { heartbeats, longestGap } = await longestReadinessGap("session-1", () => ({ latency }))
+    assert.ok(heartbeats >= 20 && heartbeats <= 23, `${heartbeats} heartbeats in two minutes`)
+    assert.ok(longestGap <= 5_750 + latency, `gap ${longestGap}`)
+  }
 })
 
 test("stop discards local Call projections and abandoned command state", async () => {
@@ -2311,7 +2427,7 @@ test("a non-owner can take over and a later lease loss fails media and readiness
     backend.state = callingState({ softphone: backend.lease })
     return backend.lease
   }
-  await clock.advance(4_000)
+  await clock.advance(6_000)
 
   assert.equal(runtime.getSnapshot().lease?.owner, false)
   assert.equal(runtime.getSnapshot().readiness.mediaState, "unavailable")
@@ -2352,7 +2468,7 @@ test("this browser reclaims its own lease that expired while asleep", async () =
     backend.state = callingState({ softphone: backend.lease })
     return backend.lease
   }
-  await clock.advance(4_000)
+  await clock.advance(6_000)
 
   await eventually(() =>
     assert.equal(runtime.getSnapshot().lease?.owner, true),
@@ -2404,7 +2520,7 @@ test("a failed reclaim of this browser's lapsed lease retries on the next refres
     backend.state = callingState({ softphone: backend.lease })
     return backend.lease
   }
-  await clock.settle(4_000)
+  await clock.settle(6_000)
   assert.equal(reclaimAttempts, 1)
   assert.equal(runtime.getSnapshot().lease?.owner, false)
   assert.equal(runtime.getSnapshot().failure?.kind, "temporary-request")
@@ -3488,7 +3604,7 @@ test("pending intent closes capacity without falsifying technical readiness", as
     assert.equal(backend.reads.length, readsAfterSignal + 2),
   )
 
-  await clock.advance(3_500)
+  await clock.advance(6_000)
   const pendingWrite = backend.readinessWrites.at(-1)!
   assert.equal(pendingWrite.available, false)
   assert.equal(pendingWrite.registered, true)
