@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.12.2](https://github.com/chasef07/acuity_product/compare/v3.12.1...v3.12.2) (2027-01-01)
+
+
+### Performance Improvements
+
+* **calling:** answer unchanged softphone polls with one query ([#719](https://github.com/chasef07/acuity_product/issues/719)) ([d49757b](https://github.com/chasef07/acuity_product/commit/d49757b9cb921d86770df90a9133b085e5e88e28))
+* **calling:** slow the softphone heartbeat without losing readiness ([#715](https://github.com/chasef07/acuity_product/issues/715)) ([aef8d35](https://github.com/chasef07/acuity_product/commit/aef8d35d291457eb109707d444395af0becf3ea6))
+
 ## [3.12.1](https://github.com/chasef07/acuity_product/compare/v3.12.0...v3.12.1) (2026-12-30)
 
 
